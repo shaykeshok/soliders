@@ -47,7 +47,7 @@ const icons = {
  admin:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-5"/>'
 };
 const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key]+'</svg>';
-const pages = {home:'סקירה כללית',people:'סגל',calendar:'יומן אירועים',reports:'דוחות',stock:'מלאי',admin:'ניהול הרשאות'};
+const pages = {home:'סקירה כללית',people:'הצוות',calendar:'יומן אירועים',reports:'דוחות',stock:'מלאי',admin:'ניהול הרשאות'};
 const btn = (label,action,ident='',variant='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(ident)+'">'+esc(label)+'</button>';
 const opt = (value,label,selected)=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>';
 const unitOptions = (value, predicate=canUnit)=>units.filter(u=>predicate(u.id)).map(u=>opt(u.id,u.name,value)).join('');
@@ -62,12 +62,12 @@ const permitted = page => (page!=='admin'||user().role==='admin') && (page!=='st
 function dashboard() {
  const upcoming=events().filter(e=>e.end>=today).sort((a,b)=>a.start.localeCompare(b.start));
  const metric=(label,val,caption,key)=>'<div class="metric"><div>'+label+'<span class="icon">'+icon(key)+'</span></div><strong>'+val+'</strong><small>'+caption+'</small></div>';
- return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>סקירת סגל ופעילות</h1><p>אירועים קרובים, משתתפים ומלאי במסגרת שלך.</p></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
+ return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>הצוות שלך והפעילות הקרובה</h1><p>חיילי הצוות, האירועים והמשימות שבאחריותך.</p></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
  '<div class="metrics">'+metric('חיילים במסגרת',people().length,'חיילים בתצוגה הנוכחית','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('מלאי מתחת לסף',stock().filter(s=>s.qty<s.min).length,'פריטים בתצוגה הנוכחית','stock')+'</div>'+
  '<div class="cols">'+card(section('אירועים קרובים','calendar','ליומן האירועים')+(upcoming.slice(0,4).map(eventRow).join('')||empty('אין אירועים קרובים')))+card(section('חיילים לפי מסגרת','people','הצגת החיילים')+(units.filter(u=>canUnit(u.id)).map(u=>'<div class="row"><strong>'+u.name+'</strong>'+pill(people().filter(p=>p.unit===u.id).length+' בשיוך ישיר')+'</div>').join('')||empty('אין מסגרות בתצוגה')) )+'</div>';
 }
 function roster() {
- return head('סגל','כרטיסי חיילים לפי שיוך ארגוני',canManage(user().unit)?btn('+ הוספת חייל','personNew','','primary'):'')+
+ return head('הצוות','החיילים שבאחריותך לפי מסגרת',canManage(user().unit)?btn('+ הוספת חייל','personNew','','primary'):'')+
  card('<div class="toolbar"><input id="search" type="search" aria-label="חיפוש חיילים" placeholder="חיפוש לפי שם או מספר אישי" value="'+esc(filters.search)+'"><select id="unitFilter" aria-label="סינון לפי מסגרת">'+opt('','כל המסגרות',filters.unit)+unitOptions(filters.unit)+'</select></div><div id="rosterRows">'+rosterRows()+'</div>');
 }
 function rosterRows() {
@@ -263,7 +263,7 @@ document.addEventListener('click',ev=>{
   case 'current': month=new Date();render();break;
   case 'personNew': if(canManage(user().unit))personForm();break;
   case 'person': if(p)personForm(p);break;
-  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהסגל, מהאירועים ומחשבונות ההדגמה המשויכים?',()=>{
+  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהצוות, מהאירועים ומחשבונות ההדגמה המשויכים?',()=>{
    state.people=state.people.filter(x=>x.id!==p.id);
    state.users=state.users.filter(x=>x.person!==p.id);
    for(const item of state.events){item.people=item.people.filter(pid=>pid!==p.id);item.leaves=item.leaves.filter(x=>x.person!==p.id);}
