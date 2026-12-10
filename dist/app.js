@@ -12,7 +12,7 @@ const roles = {admin:'אדמין',command:'מפקד',logistics:'רס״פ',member
 const types = ['אימון','קו','פעילות אחרת'];
 const regions = ['צפון','מרכז','דרום'];
 const initial = {
- users:[{id:'admin',name:'מנהל מערכת',role:'admin'},{id:'co',name:'מפקד פלוגה',role:'command',unit:'c'},{id:'pc',name:'מפקד מחלקה 1',role:'command',unit:'a'},{id:'lo',name:'רס״פ פלוגתי',role:'logistics',unit:'c'},{id:'me',name:'חייל לדוגמה',role:'member',unit:'a',person:'p1'}],
+ users:[],
  people:['יובל לוי','נועם כהן','אורי ברק','עדי רז','שחר שלו','תמר גל','דניאל טל','גל צור'].map((name,i)=>({id:'p'+(i+1),name,unit:i<5?'a':'b',region:regions[i%3],gender:i%2?'נקבה':'זכר',number:'DEMO-'+(101+i),marital:'רווק/ה'})),
  events:[{id:'e1',name:'אימון מחלקתי',type:'אימון',unit:'a',start:dateAt(2),end:dateAt(4),people:['p1','p2','p3','p4'],leaves:[{id:'l1',person:'p2',out:dateAt(3),back:dateAt(4),outTime:'17:00',backTime:'08:00'}]},
  {id:'e2',name:'יום קליטה והדרכה',type:'פעילות אחרת',unit:'c',start:dateAt(7),end:dateAt(7),people:['p1','p3','p5','p6'],leaves:[]},
@@ -21,10 +21,12 @@ const initial = {
 };
 let state;
 try { state = JSON.parse(localStorage.getItem('misgeret-v1')) || structuredClone(initial); } catch { state=structuredClone(initial); }
-let viewerId = 'co', month = new Date();
+let currentUser = null;
+let serverMembers = [];
+let month = new Date();
 let filters = {search:'',unit:''};
 let toastTimer;
-const user = () => state.users.find(x=>x.id===viewerId) ?? state.users[0];
+const user = () => currentUser;
 const unitName = uid => units.find(x=>x.id===uid)?.name ?? 'כל היחידות';
 function scope(root, target) {
  for (let current=target; current; current=units.find(x=>x.id===current)?.parent) if(current===root) return true;
@@ -94,15 +96,17 @@ function inventory(){
  return head('ניהול מלאי','כמויות וספי מינימום לפי מסגרת',btn('+ פריט חדש','stockNew','','primary'))+card(list.length?table(['פריט','מסגרת','כמות','סף מינימום','מצב','פעולות'],list.map(s=>[esc(s.name),esc(unitName(s.unit)),s.qty,s.min,s.qty<s.min?'<span class="stocklow">מתחת לסף</span>':pill('תקין'),'<div class="actions">'+btn('עדכון','stockEdit',s.id)+btn('מחיקה','stockDelete',s.id,'danger')+'</div>'])):empty('אין פריטים במלאי'));
 }
 function admin(){
- return head('ניהול הרשאות','שיוך משתמשים לתפקידים ולמסגרות',btn('+ משתמש הדגמה','userNew','','primary'))+
- card(table(['שם','תפקיד','מסגרת','פעולות'],state.users.map(u=>[esc(u.name),pill(roles[u.role]),u.unit?esc(unitName(u.unit)):'—',u.id==='admin'?'חשבון מנהל מובנה':'<div class="actions">'+btn('עריכת הרשאה','userEdit',u.id)+btn('הסרה','userDelete',u.id,'danger')+'</div>'])));
+ return head('ניהול הרשאות','המשתמשים והשיוכים שנקבעו במערכת')+
+ card('<p class="notice">ההרשאות נקבעות בהגדרות השרת. לשינוי תפקיד או מסגרת יש לפנות למנהל המערכת.</p>'+
+ table(['שם','דוא״ל','תפקיד','מסגרת'],serverMembers.map(u=>[esc(u.name||u.email),esc(u.email),pill(roles[u.role]),u.unit?esc(unitName(u.unit)):'—'])));
 }
 const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin};
 function render(){
+ if (!currentUser) return;
  const requested=location.hash.slice(1);
  const page=Object.hasOwn(pages,requested)&&permitted(requested)?requested:'home';
  $('nav').innerHTML=Object.keys(pages).filter(permitted).map(k=>'<a class="navlink '+(k===page?'active':'')+'" '+(k===page?'aria-current="page"':'')+' href="#'+k+'">'+icon(k)+pages[k]+'</a>').join('');
- $('viewer').innerHTML=state.users.map(u=>opt(u.id,u.name,viewerId)).join('');
+ $('account').innerHTML='<div><strong>'+esc(currentUser.name)+'</strong><div class="muted">'+esc(roles[currentUser.role])+' · '+esc(unitName(currentUser.unit))+'</div></div>'+btn('התנתקות','signOut');
  $('crumb').textContent='מסגרת / '+pages[page];
  $('view').innerHTML=renderers[page]();
 }
@@ -232,24 +236,6 @@ function stockForm(s={unit:user().unit,min:0,qty:0}){
   finish();
  });
 }
-function userForm(u={role:'member'}){
- dialog(u.id?'עריכת הרשאות':'משתמש הדגמה חדש','<form><div class="formgrid">'+field('שם תצוגה','name',u.name,'text','required')+select('תפקיד','role',Object.entries(roles).map(([k,v])=>opt(k,v,u.role)).join(''))+
- '<div id="accessUnit">'+select('מסגרת','unit',unitOptions(u.unit))+'</div><div id="accessPerson"></div></div></form>',fd=>{
-  const data=Object.fromEntries(fd);
-  if(!data.name.trim())return 'יש להזין שם תצוגה';
-  if(data.role==='admin')delete data.unit;
-  if(data.role!=='member')delete data.person;
-  if(data.role==='member'&&!state.people.some(p=>p.id===data.person&&p.unit===data.unit))return 'יש לבחור כרטיס חייל במסגרת';
-  if(u.id){delete u.unit;delete u.person;Object.assign(u,data);}else state.users.push({...data,id:id()});
-  finish();
- });
- const form=$('dialog-content').querySelector('form');
- const update=()=>{
-  $('accessUnit').hidden=form.elements.role.value==='admin';
-  $('accessPerson').innerHTML=form.elements.role.value==='member'?select('כרטיס חייל','person',opt('','בחרו חייל',u.person)+state.people.filter(p=>p.unit===form.elements.unit.value).map(p=>opt(p.id,p.name,u.person)).join('')):'';
- };
- form.elements.role.onchange=update; form.elements.unit.onchange=update;update();
-}
 function confirmDelete(label,apply){
  dialog('אישור מחיקה','<form><p>'+esc(label)+'</p></form>',()=>{apply();finish('הרשומה נמחקה');},'מחיקה');
 }
@@ -261,13 +247,16 @@ function download(){
 }
 document.addEventListener('click',ev=>{
  const control=ev.target.closest('[data-action]');if(!control)return;
- const {action,id:ident}=control.dataset;
+ const {action,id:ident=''}=control.dataset;
+ if (action==='signIn') { authAction('signin/google',control); return; }
+ if (action==='signOut') { authAction('signout',control); return; }
+ if (action==='retrySession') { loadSession(); return; }
+ if (!currentUser) return;
  const [eid,lid]=ident.split('|');
  const e=events().find(x=>x.id===eid);
  const l=e?.leaves.find(x=>x.id===lid);
  const p=people().find(x=>x.id===ident);
  const s=stock().find(x=>x.id===ident);
- const u=state.users.find(x=>x.id===ident);
  switch(action){
   case 'close': $('modal').close(); break;
   case 'prev': case 'next': month=new Date(month.getFullYear(),month.getMonth()+(action==='prev'?-1:1),1);render();break;
@@ -289,16 +278,66 @@ document.addEventListener('click',ev=>{
   case 'stockNew': if(canStock(user().unit))stockForm();break;
   case 'stockEdit': if(s)stockForm(s);break;
   case 'stockDelete': if(s)confirmDelete('למחוק את פריט המלאי '+s.name+'?',()=>state.stock=state.stock.filter(x=>x.id!==s.id));break;
-  case 'userNew': if(user().role==='admin')userForm();break;
-  case 'userEdit': if(user().role==='admin'&&u&&u.id!=='admin')userForm(u);break;
-  case 'userDelete': if(user().role==='admin'&&u&&u.id!=='admin')confirmDelete('להסיר את חשבון ההדגמה של '+u.name+'?',()=>state.users=state.users.filter(x=>x.id!==u.id));break;
   case 'csv': download();break;
  }
 });
 document.addEventListener('input',ev=>{if(ev.target.id==='search'){filters.search=ev.target.value;$('rosterRows').innerHTML=rosterRows();}});
 document.addEventListener('change',ev=>{
- if(ev.target.id==='viewer'){viewerId=ev.target.value;filters={search:'',unit:''};render();}
  if(ev.target.id==='unitFilter'){filters.unit=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
 });
 window.addEventListener('hashchange',render);
-render();
+
+function loginScreen(message, canSignIn=false) {
+ currentUser=null;
+ serverMembers=[];
+ $('nav').innerHTML='';
+ $('account').innerHTML='';
+ $('crumb').textContent='מסגרת';
+ $('view').innerHTML=card('<h1>כניסה למסגרת</h1><p class="spaced">'+esc(message)+'</p><div class="formfoot">'+
+  (canSignIn?btn('כניסה עם Google','signIn','','primary'):btn('בדיקה חוזרת','retrySession'))+'</div>');
+}
+
+async function loadSession() {
+ try {
+  const response=await fetch('/api/session',{cache:'no-store',credentials:'same-origin'});
+  const data=await response.json();
+  if (!response.ok) {
+   const error=new URLSearchParams(location.search).get('error');
+   const message=data.error==='AUTH_NOT_CONFIGURED'
+    ?'הכניסה למערכת ממתינה להגדרת חיבור Google ושיוך המשתמשים על ידי מנהל המערכת.'
+    :response.status===401
+     ?(error==='AccessDenied'?'לחשבון הזה אין הרשאה. יש לפנות למנהל המערכת לצורך שיוך תפקיד ומסגרת.':error?'ההתחברות לא הושלמה. אפשר לנסות שוב.':'יש להתחבר עם חשבון Google ששויך לתפקיד ולמסגרת שלך.')
+     :'לא ניתן לבדוק כרגע את ההתחברות. נסו שוב.';
+   loginScreen(message,response.status===401);
+   return;
+  }
+  if (!data.user || !Object.hasOwn(roles,data.user.role) || (data.user.role!=='admin'&&!units.some(u=>u.id===data.user.unit))) {
+   throw new Error('Invalid account membership');
+  }
+  currentUser=Object.freeze(data.user);
+  serverMembers=data.members||[];
+  filters={search:'',unit:''};
+  if (location.search) history.replaceState(null,'',location.pathname+location.hash);
+  render();
+ } catch { loginScreen('לא ניתן לבדוק כרגע את ההתחברות. נסו שוב.'); }
+}
+
+async function authAction(action,button) {
+ button.disabled=true;
+ try {
+  const response=await fetch('/api/auth/csrf',{cache:'no-store',credentials:'same-origin'});
+  if (!response.ok) throw new Error('Authentication unavailable');
+  const {csrfToken}=await response.json();
+  if (!csrfToken) throw new Error('Missing CSRF token');
+  const form=document.createElement('form');
+  form.method='POST';
+  form.action='/api/auth/'+action;
+  for (const [name,value] of Object.entries({csrfToken,callbackUrl:location.origin+'/'})) {
+   const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input);
+  }
+  document.body.append(form);
+  form.submit();
+ } catch { button.disabled=false;$('toast').textContent='ההתחברות אינה זמינה כרגע. נסו שוב.'; }
+}
+
+loadSession();
