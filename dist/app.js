@@ -7,7 +7,7 @@ const today = dateKey(new Date());
 const dateAt = offset => { const date = new Date(); date.setDate(date.getDate()+offset); return dateKey(date); };
 const format = (value, options={day:'numeric',month:'short'}) => new Intl.DateTimeFormat('he-IL',options).format(new Date(value.slice(0,10)+'T12:00:00'));
 const range = (start,end) => start === end ? format(start) : format(start)+' – '+format(end);
-const units = [{id:'c',name:'פלוגה א׳'},{id:'a',name:'מחלקה 1',parent:'c'},{id:'b',name:'מחלקה 2',parent:'c'}];
+const units = [{id:'c',name:'פלוגה א׳'},{id:'a',name:'מחלקה 1',parent:'c'},{id:'b',name:'מחלקה 2',parent:'c'},{id:'givati-recon',name:'סיירת גבעתי'},{id:'givati-niud',name:'מחלקת ניוד — סיירת גבעתי',parent:'givati-recon'}];
 const roles = {admin:'אדמין',command:'מפקד',logistics:'רס״פ',member:'חייל'};
 const types = ['אימון','קו','פעילות אחרת'];
 const regions = ['צפון','מרכז','דרום'];
