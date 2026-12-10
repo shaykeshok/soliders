@@ -1,0 +1,304 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const id = () => crypto.randomUUID();
+const dateKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
+const today = dateKey(new Date());
+const dateAt = offset => { const date = new Date(); date.setDate(date.getDate()+offset); return dateKey(date); };
+const format = (value, options={day:'numeric',month:'short'}) => new Intl.DateTimeFormat('he-IL',options).format(new Date(value.slice(0,10)+'T12:00:00'));
+const range = (start,end) => start === end ? format(start) : format(start)+' – '+format(end);
+const units = [{id:'c',name:'פלוגה א׳'},{id:'a',name:'מחלקה 1',parent:'c'},{id:'b',name:'מחלקה 2',parent:'c'}];
+const roles = {admin:'אדמין',command:'מפקד',logistics:'רס״פ',member:'חייל'};
+const types = ['אימון','קו','פעילות אחרת'];
+const regions = ['צפון','מרכז','דרום'];
+const initial = {
+ users:[{id:'admin',name:'מנהל מערכת',role:'admin'},{id:'co',name:'מפקד פלוגה',role:'command',unit:'c'},{id:'pc',name:'מפקד מחלקה 1',role:'command',unit:'a'},{id:'lo',name:'רס״פ פלוגתי',role:'logistics',unit:'c'},{id:'me',name:'חייל לדוגמה',role:'member',unit:'a',person:'p1'}],
+ people:['יובל לוי','נועם כהן','אורי ברק','עדי רז','שחר שלו','תמר גל','דניאל טל','גל צור'].map((name,i)=>({id:'p'+(i+1),name,unit:i<5?'a':'b',region:regions[i%3],gender:i%2?'נקבה':'זכר',number:'DEMO-'+(101+i),marital:'רווק/ה'})),
+ events:[{id:'e1',name:'אימון מחלקתי',type:'אימון',unit:'a',start:dateAt(2),end:dateAt(4),people:['p1','p2','p3','p4'],leaves:[{id:'l1',person:'p2',out:dateAt(3),back:dateAt(4),outTime:'17:00',backTime:'08:00'}]},
+ {id:'e2',name:'יום קליטה והדרכה',type:'פעילות אחרת',unit:'c',start:dateAt(7),end:dateAt(7),people:['p1','p3','p5','p6'],leaves:[]},
+ {id:'e3',name:'תרגול היערכות',type:'אימון',unit:'b',start:dateAt(11),end:dateAt(12),people:['p6','p7','p8'],leaves:[]}],
+ stock:[{id:'s1',name:'אפוד זוהר',unit:'c',qty:18,min:8},{id:'s2',name:'ערכת כתיבה',unit:'a',qty:4,min:6},{id:'s3',name:'בקבוק מים רב-פעמי',unit:'b',qty:15,min:10}]
+};
+let state;
+try { state = JSON.parse(localStorage.getItem('misgeret-v1')) || structuredClone(initial); } catch { state=structuredClone(initial); }
+let viewerId = 'co', month = new Date();
+let filters = {search:'',unit:''};
+let toastTimer;
+const user = () => state.users.find(x=>x.id===viewerId) ?? state.users[0];
+const unitName = uid => units.find(x=>x.id===uid)?.name ?? 'כל היחידות';
+function scope(root, target) {
+ for (let current=target; current; current=units.find(x=>x.id===current)?.parent) if(current===root) return true;
+ return false;
+}
+const canUnit = unit => user().role==='admin' || scope(user().unit,unit);
+const canManage = unit => ['admin','command'].includes(user().role) && canUnit(unit);
+const canStock = unit => ['admin','command','logistics'].includes(user().role) && canUnit(unit);
+const people = () => state.people.filter(p=>user().role==='member'?p.id===user().person:canUnit(p.unit));
+const events = () => state.events.filter(e=>user().role==='member'?e.people.includes(user().person):canUnit(e.unit)||scope(e.unit,user().unit));
+const stock = () => state.stock.filter(s=>canStock(s.unit));
+const icons = {
+ home:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+ people:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m4 10v-2a5 5 0 0 0-3-5"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3m3 0h2"/>',
+ reports:'<path d="M3 20h18M6 16v-5m6 5V5m6 11V8"/>',
+ stock:'<path d="m3 7 9-4 9 4v10l-9 4-9-4V7zm0 0 9 4 9-4m-9 4v10m-4-16 9 4"/>',
+ admin:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-5"/>'
+};
+const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key]+'</svg>';
+const pages = {home:'סקירה כללית',people:'סגל',calendar:'יומן אירועים',reports:'דוחות',stock:'מלאי',admin:'ניהול הרשאות'};
+const btn = (label,action,ident='',variant='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(ident)+'">'+esc(label)+'</button>';
+const opt = (value,label,selected)=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>';
+const unitOptions = (value, predicate=canUnit)=>units.filter(u=>predicate(u.id)).map(u=>opt(u.id,u.name,value)).join('');
+const pill = text => '<span class="pill">'+esc(text)+'</span>';
+const empty = text => '<div class="empty">'+esc(text)+'</div>';
+const head = (title,desc,button='')=>'<div class="pagehead"><div><h1>'+title+'</h1><p>'+desc+'</p></div>'+button+'</div>';
+const table = (headers,rows)=>'<div class="tablewrap"><table><thead><tr>'+headers.map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(cols=>'<tr>'+cols.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const card = body => '<section class="card pad">'+body+'</section>';
+const section = (title,link='',caption='')=>'<div class="sectionhead"><h2>'+title+'</h2>'+(link?'<a href="#'+link+'">'+caption+' ←</a>':'')+'</div>';
+const eventRow = e => '<div class="row"><div class="rowTitle"><div class="datebox"><strong>'+Number(e.start.slice(8))+'</strong>'+format(e.start,{month:'short'})+'</div><div><strong>'+esc(e.name)+'</strong><div class="muted">'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+'</div></div></div><div class="actions">'+pill(e.type)+btn('פרטים','event',e.id)+'</div></div>';
+const permitted = page => (page!=='admin'||user().role==='admin') && (page!=='stock'||user().role!=='member');
+function dashboard() {
+ const upcoming=events().filter(e=>e.end>=today).sort((a,b)=>a.start.localeCompare(b.start));
+ const metric=(label,val,caption,key)=>'<div class="metric"><div>'+label+'<span class="icon">'+icon(key)+'</span></div><strong>'+val+'</strong><small>'+caption+'</small></div>';
+ return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>סקירת סגל ופעילות</h1><p>אירועים קרובים, משתתפים ומלאי במסגרת שלך.</p></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
+ '<div class="metrics">'+metric('חיילים במסגרת',people().length,'חיילים בתצוגה הנוכחית','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('מלאי מתחת לסף',stock().filter(s=>s.qty<s.min).length,'פריטים בתצוגה הנוכחית','stock')+'</div>'+
+ '<div class="cols">'+card(section('אירועים קרובים','calendar','ליומן האירועים')+(upcoming.slice(0,4).map(eventRow).join('')||empty('אין אירועים קרובים')))+card(section('חיילים לפי מסגרת','people','לכל הסגל')+(units.filter(u=>canUnit(u.id)).map(u=>'<div class="row"><strong>'+u.name+'</strong>'+pill(people().filter(p=>p.unit===u.id).length+' בשיוך ישיר')+'</div>').join('')||empty('אין מסגרות בתצוגה')) )+'</div>';
+}
+function roster() {
+ return head('סגל','כרטיסי חיילים לפי שיוך ארגוני',canManage(user().unit)?btn('+ הוספת חייל','personNew','','primary'):'')+
+ card('<div class="toolbar"><input id="search" type="search" aria-label="חיפוש חיילים" placeholder="חיפוש לפי שם או מספר אישי" value="'+esc(filters.search)+'"><select id="unitFilter" aria-label="סינון לפי מסגרת">'+opt('','כל המסגרות',filters.unit)+unitOptions(filters.unit)+'</select></div><div id="rosterRows">'+rosterRows()+'</div>');
+}
+function rosterRows() {
+ const list=people().filter(p=>(!filters.unit||p.unit===filters.unit)&&[p.name,p.number].join(' ').toLowerCase().includes(filters.search.trim().toLowerCase()));
+ return list.length?table(['שם','מסגרת','מספר אישי','אזור','פעולות'],list.map(p=>[esc(p.name),pill(unitName(p.unit)),esc(p.number||'—'),esc(p.region||'—'),'<div class="actions">'+btn('כרטיס חייל','person',p.id)+(canManage(p.unit)?btn('מחיקה','personDelete',p.id,'danger'):'')+'</div>'])):empty('לא נמצאו חיילים');
+}
+function calendar() {
+ const year=month.getFullYear(), m=month.getMonth(), first=new Date(year,m,1), count=new Date(year,m+1,0).getDate();
+ const monthEvents=events().filter(e=>e.start<=dateKey(new Date(year,m,count))&&e.end>=dateKey(first)).sort((a,b)=>a.start.localeCompare(b.start));
+ let days=Array.from({length:first.getDay()},()=>'<div class="day"></div>').join('');
+ for(let n=1;n<=count;n++){
+  const key=dateKey(new Date(year,m,n));
+  days+='<div class="day '+(key===today?'today':'')+'">'+n+monthEvents.filter(e=>e.start<=key&&key<=e.end).map(e=>'<button title="'+esc(e.name)+'" data-action="event" data-id="'+esc(e.id)+'">'+esc(e.name)+'</button>').join('')+'</div>';
+ }
+ return head('יומן אירועים','פעילויות, משתתפים ויציאות במהלך האירוע',canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+
+ card('<div class="monthhead"><h2>'+format(dateKey(first),{month:'long',year:'numeric'})+'</h2><div class="actions">'+btn('חודש קודם','prev')+btn('החודש','current')+btn('חודש הבא','next')+'</div></div><div class="calendar">'+['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'].map(x=>'<div class="weekday">'+x+'</div>').join('')+days+'</div><div class="eventlist">'+(monthEvents.map(eventRow).join('')||empty('אין אירועים בחודש הזה'))+'</div>');
+}
+const visibleParticipants = e => people().filter(p=>e.people.includes(p.id));
+const visibleLeaves = e => e.leaves.filter(l=>visibleParticipants(e).some(p=>p.id===l.person));
+function report(){
+ const list=events().sort((a,b)=>b.start.localeCompare(a.start));
+ return head('דוחות','סיכום משתתפים ויציאות לפי אירוע',btn('הורדת CSV','csv','','primary'))+card(list.length?table(['אירוע','תאריכים','מסגרת','משתתפים','יציאות'],list.map(e=>[esc(e.name),range(e.start,e.end),esc(unitName(e.unit)),visibleParticipants(e).length,visibleLeaves(e).length])):empty('אין אירועים לדוח'));
+}
+function inventory(){
+ const list=stock();
+ return head('ניהול מלאי','כמויות וספי מינימום לפי מסגרת',btn('+ פריט חדש','stockNew','','primary'))+card(list.length?table(['פריט','מסגרת','כמות','סף מינימום','מצב','פעולות'],list.map(s=>[esc(s.name),esc(unitName(s.unit)),s.qty,s.min,s.qty<s.min?'<span class="stocklow">מתחת לסף</span>':pill('תקין'),'<div class="actions">'+btn('עדכון','stockEdit',s.id)+btn('מחיקה','stockDelete',s.id,'danger')+'</div>'])):empty('אין פריטים במלאי'));
+}
+function admin(){
+ return head('ניהול הרשאות','שיוך משתמשים לתפקידים ולמסגרות',btn('+ משתמש הדגמה','userNew','','primary'))+
+ card(table(['שם','תפקיד','מסגרת','פעולות'],state.users.map(u=>[esc(u.name),pill(roles[u.role]),u.unit?esc(unitName(u.unit)):'—',u.id==='admin'?'חשבון מנהל מובנה':'<div class="actions">'+btn('עריכת הרשאה','userEdit',u.id)+btn('הסרה','userDelete',u.id,'danger')+'</div>'])));
+}
+const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin};
+function render(){
+ const requested=location.hash.slice(1);
+ const page=Object.hasOwn(pages,requested)&&permitted(requested)?requested:'home';
+ $('nav').innerHTML=Object.keys(pages).filter(permitted).map(k=>'<a class="navlink '+(k===page?'active':'')+'" '+(k===page?'aria-current="page"':'')+' href="#'+k+'">'+icon(k)+pages[k]+'</a>').join('');
+ $('viewer').innerHTML=state.users.map(u=>opt(u.id,u.name,viewerId)).join('');
+ $('crumb').textContent='מסגרת / '+pages[page];
+ $('view').innerHTML=renderers[page]();
+}
+function save(message='השינויים נשמרו'){
+ try { localStorage.setItem('misgeret-v1',JSON.stringify(state)); } catch { message='השינויים זמינים עד סגירת הדף'; }
+ render();
+ $('toast').textContent=message;
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>$('toast').textContent='',3200);
+}
+const field = (label,name,val='',type='text',more='')=>'<label>'+label+'<input type="'+type+'" name="'+name+'" value="'+esc(val)+'" '+more+'></label>';
+const select = (label,name,options,more='')=>'<label>'+label+'<select name="'+name+'" '+more+'>'+options+'</select></label>';
+function dialog(title,body,onsubmit,submitLabel='שמירה'){
+ $('dialog-content').innerHTML='<div class="sectionhead"><h2 id="dialog-title">'+esc(title)+'</h2>'+btn('סגירה','close')+'</div>'+body;
+ $('modal').setAttribute('aria-labelledby','dialog-title');
+ const form=$('dialog-content').querySelector('form');
+ if(form&&onsubmit){
+  form.insertAdjacentHTML('beforeend','<div class="formfoot"><button class="btn primary" type="submit">'+esc(submitLabel)+'</button>'+btn('ביטול','close')+'</div><div class="notice" role="alert" hidden></div>');
+  form.onsubmit=ev=>{
+   ev.preventDefault();
+   const error=onsubmit(new FormData(form),form);
+   if(error){const notice=form.querySelector('[role="alert"]');notice.textContent=error;notice.hidden=false;}
+  };
+ }
+ if(!$('modal').open)$('modal').showModal();
+}
+function finish(message){$('modal').close();save(message);}
+function personForm(p={unit:user().unit}){
+ const edit=canManage(p.unit)||(!p.id&&user().role==='admin');
+ const children=p.children??[];
+ dialog(p.id?'כרטיס חייל':'הוספת חייל','<form><p class="notice">השתמשו בפרטים פיקטיביים בלבד בסביבת ההדגמה.</p><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
+ field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',unitOptions(p.unit,canManage),'required')+
+ field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
+ field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
+ field('רישיונות נהיגה','licenses',p.licenses)+field('הסמכות נשק','qualifications',p.qualifications)+field('קורסים','courses',p.courses)+
+ select('מצב משפחתי','marital',['רווק/ה','נשוי/אה'].map(v=>opt(v,v,p.marital)).join(''))+
+ '<div id="family" class="full formgrid" '+(p.marital==='נשוי/אה'?'':'hidden')+'>'+field('שם בן/בת זוג','partner',p.partner)+field('טלפון בן/בת זוג','partnerPhone',p.partnerPhone,'tel')+field('מספר ילדים','childCount',children.length,'number','min="0" max="30"')+'<div id="children" class="full formgrid"></div></div></fieldset></form>',
+ edit?(fd)=>{
+  const data=Object.fromEntries(fd);
+  if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
+  if(data.marital==='נשוי/אה'){
+   data.children=Array.from({length:Number(data.childCount)},(_,i)=>({name:fd.get('childName'+i),age:fd.get('childAge'+i)}));
+  }else{data.partner='';data.partnerPhone='';data.children=[];}
+  for(const key of Object.keys(data))if(/^(childCount|childName|childAge)/.test(key))delete data[key];
+  if(p.id){
+   if(p.unit!==data.unit){
+    for(const e of state.events){
+     if(!scope(e.unit,data.unit)){
+      e.people=e.people.filter(pid=>pid!==p.id);
+      e.leaves=e.leaves.filter(l=>l.person!==p.id);
+     }
+    }
+    for(const u of state.users)if(u.person===p.id)u.unit=data.unit;
+   }
+   Object.assign(p,data);
+  }else state.people.push({...data,id:id()});
+  finish();
+ }:null);
+ const form=$('dialog-content').querySelector('form');
+ if(!edit){
+  form.elements.unit.innerHTML=opt(p.unit,unitName(p.unit),p.unit);
+ }
+ const renderChildren=()=>{
+  const existing=[...$('children').querySelectorAll('input')].map(i=>i.value);
+  $('children').innerHTML=Array.from({length:Math.min(30,Math.max(0,Number(form.elements.childCount.value)||0))},(_,i)=>
+   field('שם ילד/ה '+(i+1),'childName'+i,existing[i*2]??children[i]?.name)+field('גיל','childAge'+i,existing[i*2+1]??children[i]?.age,'number','min="0" max="120"')).join('');
+ };
+ form.elements.marital.onchange=()=>{$('family').hidden=form.elements.marital.value!=='נשוי/אה';};
+ form.elements.childCount.oninput=renderChildren;
+ renderChildren();
+}
+function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]}){
+ dialog(e.id?'עריכת אירוע':'אירוע חדש','<form><div class="formgrid">'+
+ field('שם האירוע','name',e.name,'text','required')+select('סוג פעילות','type',types.map(t=>opt(t,t,e.type)).join(''))+
+ select('מסגרת','unit',unitOptions(e.unit,canManage),'required')+
+ field('תאריך התחלה','start',e.start,'date','required')+field('תאריך סיום','end',e.end,'date','required')+
+ '<div class="full"><h2>משתתפים</h2><div id="checkPeople" class="checks"></div></div></div></form>',fd=>{
+  const data=Object.fromEntries(fd);
+  const participants=fd.getAll('person');
+  delete data.person;
+  if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
+  if(data.start>data.end)return 'תאריך הסיום חייב להיות שווה לתאריך ההתחלה או אחריו';
+  if(e.leaves.some(l=>participants.includes(l.person)&&(l.out<data.start||l.back>data.end)))return 'יש לעדכן את היציאות החורגות מטווח האירוע לפני שינוי התאריכים';
+  data.people=participants;
+  data.leaves=e.leaves.filter(l=>participants.includes(l.person));
+  if(e.id)Object.assign(e,data);else state.events.push({...data,id:id()});
+  month=new Date(data.start+'T12:00:00');
+  finish();
+  location.hash='calendar';
+ });
+ const form=$('dialog-content').querySelector('form');
+ const chosen=new Set(e.people);
+ const checks=()=>{
+  const list=people().filter(p=>scope(form.elements.unit.value,p.unit));
+  $('checkPeople').innerHTML=list.map(p=>'<label><input type="checkbox" name="person" value="'+esc(p.id)+'" '+(chosen.has(p.id)?'checked':'')+'>'+esc(p.name)+'</label>').join('')||empty('אין חיילים במסגרת זו');
+ };
+ form.elements.unit.onchange=checks;
+ $('checkPeople').onchange=ev=>{const input=ev.target;if(input.checked)chosen.add(input.value);else chosen.delete(input.value);};
+ checks();
+}
+function showEvent(e){
+ const editable=canManage(e.unit), participants=visibleParticipants(e), leaves=visibleLeaves(e);
+ const personName=pid=>participants.find(p=>p.id===pid)?.name??'';
+ dialog(e.name,'<p>'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+' · '+esc(e.type)+'</p>'+
+ '<div class="spaced">'+section('משתתפים')+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
+ '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div>'+
+ (leaves.length?table(['חייל','יציאה','חזרה',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
+ (editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
+}
+function leaveForm(e,l={out:e.start,back:e.end}){
+ dialog(l.id?'עריכת יציאה':'רישום יציאה','<form><div class="formgrid">'+select('חייל','person',visibleParticipants(e).map(p=>opt(p.id,p.name,l.person)).join(''),'required')+
+ field('תאריך יציאה','out',l.out,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת יציאה (רשות)','outTime',l.outTime,'time')+
+ field('תאריך חזרה','back',l.back,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת חזרה (רשות)','backTime',l.backTime,'time')+'</div></form>',fd=>{
+  const data=Object.fromEntries(fd);
+  if(data.back<data.out||(data.back===data.out&&data.outTime&&data.backTime&&data.backTime<data.outTime))return 'החזרה חייבת להיות בשעת היציאה או אחריה';
+  if(!e.people.includes(data.person)||data.out<e.start||data.back>e.end)return 'יש לבחור משתתף וטווח בתוך תאריכי האירוע';
+  if(l.id)Object.assign(l,data);else e.leaves.push({...data,id:id()});
+  save();showEvent(e);
+ });
+}
+function stockForm(s={unit:user().unit,min:0,qty:0}){
+ dialog(s.id?'עדכון פריט':'פריט מלאי חדש','<form><div class="formgrid">'+field('שם הפריט','name',s.name,'text','required')+select('מסגרת','unit',unitOptions(s.unit,canStock),'required')+field('כמות','qty',s.qty,'number','min="0" step="1" required')+field('סף מינימום','min',s.min,'number','min="0" step="1" required')+'</div></form>',fd=>{
+  const data=Object.fromEntries(fd);
+  if(!data.name.trim()||!canStock(data.unit))return 'יש להזין שם פריט ולבחור מסגרת';
+  data.qty=Number(data.qty);data.min=Number(data.min);
+  if(s.id)Object.assign(s,data);else state.stock.push({...data,id:id()});
+  finish();
+ });
+}
+function userForm(u={role:'member'}){
+ dialog(u.id?'עריכת הרשאות':'משתמש הדגמה חדש','<form><div class="formgrid">'+field('שם תצוגה','name',u.name,'text','required')+select('תפקיד','role',Object.entries(roles).map(([k,v])=>opt(k,v,u.role)).join(''))+
+ '<div id="accessUnit">'+select('מסגרת','unit',unitOptions(u.unit))+'</div><div id="accessPerson"></div></div></form>',fd=>{
+  const data=Object.fromEntries(fd);
+  if(!data.name.trim())return 'יש להזין שם תצוגה';
+  if(data.role==='admin')delete data.unit;
+  if(data.role!=='member')delete data.person;
+  if(data.role==='member'&&!state.people.some(p=>p.id===data.person&&p.unit===data.unit))return 'יש לבחור כרטיס חייל במסגרת';
+  if(u.id){delete u.unit;delete u.person;Object.assign(u,data);}else state.users.push({...data,id:id()});
+  finish();
+ });
+ const form=$('dialog-content').querySelector('form');
+ const update=()=>{
+  $('accessUnit').hidden=form.elements.role.value==='admin';
+  $('accessPerson').innerHTML=form.elements.role.value==='member'?select('כרטיס חייל','person',opt('','בחרו חייל',u.person)+state.people.filter(p=>p.unit===form.elements.unit.value).map(p=>opt(p.id,p.name,u.person)).join('')):'';
+ };
+ form.elements.role.onchange=update; form.elements.unit.onchange=update;update();
+}
+function confirmDelete(label,apply){
+ dialog('אישור מחיקה','<form><p>'+esc(label)+'</p></form>',()=>{apply();finish('הרשומה נמחקה');},'מחיקה');
+}
+function download(){
+ const safe=value=>{let s=String(value);if(/^[\s]*[=+@-]|^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+ const rows=[['אירוע','התחלה','סיום','מסגרת','משתתפים','יציאות'],...events().map(e=>[e.name,e.start,e.end,unitName(e.unit),visibleParticipants(e).length,visibleLeaves(e).length])];
+ const url=URL.createObjectURL(new Blob(['\ufeff',rows.map(row=>row.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='event-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+document.addEventListener('click',ev=>{
+ const control=ev.target.closest('[data-action]');if(!control)return;
+ const {action,id:ident}=control.dataset;
+ const [eid,lid]=ident.split('|');
+ const e=events().find(x=>x.id===eid);
+ const l=e?.leaves.find(x=>x.id===lid);
+ const p=people().find(x=>x.id===ident);
+ const s=stock().find(x=>x.id===ident);
+ const u=state.users.find(x=>x.id===ident);
+ switch(action){
+  case 'close': $('modal').close(); break;
+  case 'prev': case 'next': month=new Date(month.getFullYear(),month.getMonth()+(action==='prev'?-1:1),1);render();break;
+  case 'current': month=new Date();render();break;
+  case 'personNew': if(canManage(user().unit))personForm();break;
+  case 'person': if(p)personForm(p);break;
+  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהסגל, מהאירועים ומחשבונות ההדגמה המשויכים?',()=>{
+   state.people=state.people.filter(x=>x.id!==p.id);
+   state.users=state.users.filter(x=>x.person!==p.id);
+   for(const item of state.events){item.people=item.people.filter(pid=>pid!==p.id);item.leaves=item.leaves.filter(x=>x.person!==p.id);}
+  });break;
+  case 'eventNew': if(canManage(user().unit))eventForm();break;
+  case 'event': if(e)showEvent(e);break;
+  case 'eventEdit': if(e&&canManage(e.unit))eventForm(e);break;
+  case 'eventDelete': if(e&&canManage(e.unit))confirmDelete('למחוק את האירוע '+e.name+' ואת היציאות שנרשמו בו?',()=>state.events=state.events.filter(x=>x.id!==e.id));break;
+  case 'leaveNew': if(e&&canManage(e.unit)&&visibleParticipants(e).length)leaveForm(e);break;
+  case 'leaveEdit': if(e&&l&&canManage(e.unit))leaveForm(e,l);break;
+  case 'leaveDelete': if(e&&l&&canManage(e.unit))dialog('מחיקת יציאה','<form><p>למחוק את רישום היציאה?</p></form>',()=>{e.leaves=e.leaves.filter(x=>x.id!==l.id);save('היציאה נמחקה');showEvent(e);},'מחיקה');break;
+  case 'stockNew': if(canStock(user().unit))stockForm();break;
+  case 'stockEdit': if(s)stockForm(s);break;
+  case 'stockDelete': if(s)confirmDelete('למחוק את פריט המלאי '+s.name+'?',()=>state.stock=state.stock.filter(x=>x.id!==s.id));break;
+  case 'userNew': if(user().role==='admin')userForm();break;
+  case 'userEdit': if(user().role==='admin'&&u&&u.id!=='admin')userForm(u);break;
+  case 'userDelete': if(user().role==='admin'&&u&&u.id!=='admin')confirmDelete('להסיר את חשבון ההדגמה של '+u.name+'?',()=>state.users=state.users.filter(x=>x.id!==u.id));break;
+  case 'csv': download();break;
+ }
+});
+document.addEventListener('input',ev=>{if(ev.target.id==='search'){filters.search=ev.target.value;$('rosterRows').innerHTML=rosterRows();}});
+document.addEventListener('change',ev=>{
+ if(ev.target.id==='viewer'){viewerId=ev.target.value;filters={search:'',unit:''};render();}
+ if(ev.target.id==='unitFilter'){filters.unit=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
+});
+window.addEventListener('hashchange',render);
+render();
