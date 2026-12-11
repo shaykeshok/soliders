@@ -142,11 +142,14 @@ function personForm(p={unit:user().unit}){
  field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
  field('רישיונות נהיגה','licenses',p.licenses)+field('הסמכות נשק','qualifications',p.qualifications)+field('קורסים','courses',p.courses)+
+ select('סוג הנשק שעליו החייל חותם','weaponType',['','מיקרו תבור','M4'].map(v=>opt(v,v||'לא הוגדר',p.weaponType)).join(''))+
+ select('צד הנשק','weaponSide',['','ימין','שמאל'].map(v=>opt(v,v||'לא הוגדר',p.weaponSide)).join(''))+
  select('מצב משפחתי','marital',['רווק/ה','נשוי/אה'].map(v=>opt(v,v,p.marital)).join(''))+
  '<div id="family" class="full formgrid" '+(p.marital==='נשוי/אה'?'':'hidden')+'>'+field('שם בן/בת זוג','partner',p.partner)+field('טלפון בן/בת זוג','partnerPhone',p.partnerPhone,'tel')+field('מספר ילדים','childCount',children.length,'number','min="0" max="30"')+'<div id="children" class="full formgrid"></div></div></fieldset></form>',
  edit?(fd)=>{
   const data=Object.fromEntries(fd);
   if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
+  if(!['','מיקרו תבור','M4'].includes(data.weaponType)||!['','ימין','שמאל'].includes(data.weaponSide))return 'יש לבחור סוג נשק וצד נשק מהרשימה';
   if(data.marital==='נשוי/אה'){
    data.children=Array.from({length:Number(data.childCount)},(_,i)=>({name:fd.get('childName'+i),age:fd.get('childAge'+i)}));
   }else{data.partner='';data.partnerPhone='';data.children=[];}
