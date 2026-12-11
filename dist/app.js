@@ -46,8 +46,9 @@ const icons = {
  stock:'<path d="m3 7 9-4 9 4v10l-9 4-9-4V7zm0 0 9 4 9-4m-9 4v10m-4-16 9 4"/>',
  admin:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-5"/>'
 };
-const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key]+'</svg>';
+const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key==='loans'?'stock':key]+'</svg>';
 const pages = {home:'סקירה כללית',people:'הצוות',calendar:'יומן אירועים',reports:'דוחות',stock:'מלאי',admin:'ניהול הרשאות'};
+pages.loans='השאלות ציוד';
 const btn = (label,action,ident='',variant='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(ident)+'">'+esc(label)+'</button>';
 const opt = (value,label,selected)=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>';
 const unitOptions = (value, predicate=canUnit)=>units.filter(u=>predicate(u.id)).map(u=>opt(u.id,u.name,value)).join('');
@@ -100,7 +101,7 @@ function admin(){
  card('<p class="notice">ההרשאות נקבעות בהגדרות השרת. לשינוי תפקיד או מסגרת יש לפנות למנהל המערכת.</p>'+
  table(['שם','דוא״ל','תפקיד','מסגרת'],serverMembers.map(u=>[esc(u.name||u.email),esc(u.email),pill(roles[u.role]),u.unit?esc(unitName(u.unit)):'—'])));
 }
-const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin};
+const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,loans:loansScreen};
 function render(){
  if (!currentUser) return;
  const requested=location.hash.slice(1);
@@ -125,10 +126,16 @@ function dialog(title,body,onsubmit,submitLabel='שמירה'){
  const form=$('dialog-content').querySelector('form');
  if(form&&onsubmit){
   form.insertAdjacentHTML('beforeend','<div class="formfoot"><button class="btn primary" type="submit">'+esc(submitLabel)+'</button>'+btn('ביטול','close')+'</div><div class="notice" role="alert" hidden></div>');
-  form.onsubmit=ev=>{
+  form.onsubmit=async ev=>{
    ev.preventDefault();
-   const error=onsubmit(new FormData(form),form);
-   if(error){const notice=form.querySelector('[role="alert"]');notice.textContent=error;notice.hidden=false;}
+   const submit=form.querySelector('[type="submit"]');
+   if(submit.disabled)return;
+   submit.disabled=true;
+   try {
+    const error=await onsubmit(new FormData(form),form);
+    if(error){const notice=form.querySelector('[role="alert"]');notice.textContent=error;notice.hidden=false;}
+   } catch { const notice=form.querySelector('[role="alert"]');notice.textContent='השמירה לא הושלמה. נסו שוב.';notice.hidden=false; }
+   finally { submit.disabled=false; }
   };
  }
  if(!$('modal').open)$('modal').showModal();
@@ -146,7 +153,7 @@ function personForm(p={unit:user().unit}){
  select('צד הנשק','weaponSide',['','ימין','שמאל'].map(v=>opt(v,v||'לא הוגדר',p.weaponSide)).join(''))+
  select('מצב משפחתי','marital',['רווק/ה','נשוי/אה'].map(v=>opt(v,v,p.marital)).join(''))+
  '<div id="family" class="full formgrid" '+(p.marital==='נשוי/אה'?'':'hidden')+'>'+field('שם בן/בת זוג','partner',p.partner)+field('טלפון בן/בת זוג','partnerPhone',p.partnerPhone,'tel')+field('מספר ילדים','childCount',children.length,'number','min="0" max="30"')+'<div id="children" class="full formgrid"></div></div></fieldset></form>',
- edit?(fd)=>{
+ edit?async(fd)=>{
   const data=Object.fromEntries(fd);
   if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
   if(!['','מיקרו תבור','M4'].includes(data.weaponType)||!['','ימין','שמאל'].includes(data.weaponSide))return 'יש לבחור סוג נשק וצד נשק מהרשימה';
@@ -154,6 +161,9 @@ function personForm(p={unit:user().unit}){
    data.children=Array.from({length:Number(data.childCount)},(_,i)=>({name:fd.get('childName'+i),age:fd.get('childAge'+i)}));
   }else{data.partner='';data.partnerPhone='';data.children=[];}
   for(const key of Object.keys(data))if(/^(childCount|childName|childAge)/.test(key))delete data[key];
+  const personId=p.id||id();
+  try{await loanApi({action:'saveMember',record:{id:personId,name:data.name,unit:data.unit}});}
+  catch(error){if(!['DB_NOT_CONFIGURED','DB_NOT_INITIALIZED'].includes(error.code))return error.message;}
   if(p.id){
    if(p.unit!==data.unit){
     for(const e of state.events){
@@ -165,7 +175,7 @@ function personForm(p={unit:user().unit}){
     for(const u of state.users)if(u.person===p.id)u.unit=data.unit;
    }
    Object.assign(p,data);
-  }else state.people.push({...data,id:id()});
+  }else state.people.push({...data,id:personId});
   finish();
  }:null);
  const form=$('dialog-content').querySelector('form');
@@ -240,7 +250,7 @@ function stockForm(s={unit:user().unit,min:0,qty:0}){
  });
 }
 function confirmDelete(label,apply){
- dialog('אישור מחיקה','<form><p>'+esc(label)+'</p></form>',()=>{apply();finish('הרשומה נמחקה');},'מחיקה');
+ dialog('אישור מחיקה','<form><p>'+esc(label)+'</p></form>',async()=>{try{await apply();finish('הרשומה נמחקה');}catch(error){return error.message;}},'מחיקה');
 }
 function download(){
  const safe=value=>{let s=String(value);if(/^[\s]*[=+@-]|^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
@@ -261,12 +271,18 @@ document.addEventListener('click',ev=>{
  const p=people().find(x=>x.id===ident);
  const s=stock().find(x=>x.id===ident);
  switch(action){
+  case 'loanNew': if(['admin','command','logistics'].includes(user().role))newEquipmentLoan();break;
+  case 'loanView': {const loan=equipmentLoans.find(x=>x.id===ident);if(loan)showEquipmentLoan(loan);break;}
+  case 'loanChange': {const [loanId,change]=ident.split('|');const loan=equipmentLoans.find(x=>x.id===loanId);if(loan&&canStock(loan.unit))changeEquipmentLoan(loan,change);break;}
+  case 'loanRefresh': control.disabled=true;loadEquipmentLoans().then(render);break;
+  case 'loanInitialize': if(user().role==='admin')initializeEquipmentLoans(control);break;
   case 'close': $('modal').close(); break;
   case 'prev': case 'next': month=new Date(month.getFullYear(),month.getMonth()+(action==='prev'?-1:1),1);render();break;
   case 'current': month=new Date();render();break;
   case 'personNew': if(canManage(user().unit))personForm();break;
   case 'person': if(p)personForm(p);break;
-  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהצוות, מהאירועים ומחשבונות ההדגמה המשויכים?',()=>{
+  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהצוות, מהאירועים ומחשבונות ההדגמה המשויכים?',async()=>{
+   try{await loanApi({action:'removeMember',record:{id:p.id}});}catch(error){if(!['DB_NOT_CONFIGURED','DB_NOT_INITIALIZED'].includes(error.code))throw error;}
    state.people=state.people.filter(x=>x.id!==p.id);
    state.users=state.users.filter(x=>x.person!==p.id);
    for(const item of state.events){item.people=item.people.filter(pid=>pid!==p.id);item.leaves=item.leaves.filter(x=>x.person!==p.id);}
@@ -288,7 +304,7 @@ document.addEventListener('input',ev=>{if(ev.target.id==='search'){filters.searc
 document.addEventListener('change',ev=>{
  if(ev.target.id==='unitFilter'){filters.unit=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
 });
-window.addEventListener('hashchange',render);
+window.addEventListener('hashchange',()=>{render();if(location.hash==='#loans')loadEquipmentLoans().then(render);});
 
 function loginScreen(message, canSignIn=false) {
  currentUser=null;
@@ -321,6 +337,7 @@ async function loadSession() {
   serverMembers=data.members||[];
   filters={search:'',unit:''};
   if (location.search) history.replaceState(null,'',location.pathname+location.hash);
+  if(location.hash==='#loans')await loadEquipmentLoans();
   render();
  } catch { loginScreen('לא ניתן לבדוק כרגע את ההתחברות. נסו שוב.'); }
 }
@@ -342,5 +359,173 @@ async function authAction(action,button) {
   form.submit();
  } catch { button.disabled=false;$('toast').textContent='ההתחברות אינה זמינה כרגע. נסו שוב.'; }
 }
+
+let equipmentLoans=[];
+let loanTeam=[];
+let loansReady=false;
+let loanLoadError='';
+let loansLoading=null;
+const loanStatuses={active:'בהשאלה',returned:'הוחזר',lost:'אבד',stolen:'נגנב',external:'הועבר מחוץ לצוות'};
+const loanActions={create:'השאלה חדשה',transfer:'החלפת חותם',returned:'החזרה וזיכוי',lost:'דיווח אובדן',stolen:'דיווח גניבה',external:'העברה מחוץ לצוות'};
+const loanDate=value=>new Intl.DateTimeFormat('he-IL',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Jerusalem'}).format(new Date(value));
+
+function loanErrorText(error) {
+ return ({DB_NOT_CONFIGURED:'מסד הנתונים המשותף עדיין לא מחובר. יש להשלים חיבור PostgreSQL לשרת כדי לנהל השאלות והיסטוריה.',
+  DB_NOT_INITIALIZED:'נדרש אתחול טבלאות ההשאלות על ידי אדמין.',
+  SIGN_IN_REQUIRED:'יש להתחבר מחדש למערכת.',FORBIDDEN:'אין הרשאה לבצע את הפעולה.',NOT_FOUND:'ההשאלה לא נמצאה במסגרת שלך.'})[error]||error||'הפעולה לא הושלמה. נסו שוב.';
+}
+
+async function loanApi(body) {
+ const response=await fetch('/api/loans',body?{
+  method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+ }:{cache:'no-store',credentials:'same-origin'});
+ const data=await response.json();
+ if(!response.ok){const error=new Error(loanErrorText(data.error));error.code=data.error;error.status=response.status;throw error;}
+ return data;
+}
+
+async function loadEquipmentLoans() {
+ if(loansLoading)return loansLoading;
+ loansLoading=(async()=>{
+  try{
+   let data=await loanApi();
+   if(['admin','command'].includes(user().role)){
+    const records=people().filter(p=>!String(p.number||'').startsWith('DEMO-')).map(p=>({id:p.id,name:p.name,unit:p.unit}));
+    for(let n=0;n<records.length;n+=500)await loanApi({action:'syncTeam',records:records.slice(n,n+500)});
+    if(records.length)data=await loanApi();
+   }
+   equipmentLoans=data.loans;loanTeam=data.team;loansReady=true;loanLoadError='';
+  }catch(error){loansReady=false;loanLoadError=error.code||error.message;}
+  finally{loansLoading=null;}
+ })();
+ return loansLoading;
+}
+
+async function initializeEquipmentLoans(button) {
+ button.disabled=true;
+ try{await loanApi({action:'initialize'});await loadEquipmentLoans();render();}
+ catch(error){$('toast').textContent=error.message;button.disabled=false;}
+}
+
+function loansScreen() {
+ const manage=['admin','command','logistics'].includes(user().role);
+ return head('השאלות ציוד','חותמים, החזרות והיסטוריית העברות',manage&&loansReady?btn('+ השאלה חדשה','loanNew','','primary'):'')+
+  (loanLoadError?'<div class="notice" role="alert">'+esc(loanErrorText(loanLoadError))+
+   (loanLoadError==='DB_NOT_INITIALIZED'&&user().role==='admin'?'<div class="spaced">'+btn('אתחול טבלאות השאלות','loanInitialize','','primary')+'</div>':'')+'</div>':'')+
+  card('<div class="toolbar"><input id="loanSearch" type="search" placeholder="חיפוש פריט, חותם או מספר צ׳" aria-label="חיפוש השאלות">'+
+   '<select id="loanStatus" aria-label="סינון סטטוס השאלה">'+opt('','כל הסטטוסים','')+Object.entries(loanStatuses).map(([value,label])=>opt(value,label,'')).join('')+'</select>'+btn('רענון','loanRefresh')+'</div><div id="loanRows">'+loanRows()+'</div>');
+}
+
+function loanRows() {
+ const query=($('loanSearch')?.value||'').trim().toLowerCase();
+ const status=$('loanStatus')?.value||'';
+ const list=equipmentLoans.filter(loan=>(!status||loan.status===status)&&[
+  loan.name,loan.serial,...loan.history.flatMap(e=>[e.from?.name,e.to?.name,e.recipient])
+ ].join(' ').toLowerCase().includes(query));
+ return list.length?table(['פריט','כמות','מספר צ׳','חותם אחרון','מסגרת','סטטוס','פעולות'],list.map(loan=>[
+  esc(loan.name),loan.quantity,esc(loan.serial||'—'),esc(loan.holder.name),esc(unitName(loan.unit)),pill(loanStatuses[loan.status]),btn('פרטים והיסטוריה','loanView',loan.id)
+ ])):empty(loansReady?'אין השאלות המתאימות לחיפוש.':loanLoadError?'הנתונים אינם זמינים כרגע.':'טוענים השאלות…');
+}
+
+function signerPicker() {
+ return '<div class="full"><label class="field">חיפוש חותם מתוך הצוות<input type="search" id="signerSearch" placeholder="הקלידו שם חייל" autocomplete="off"></label><div id="signerChoices" class="signer-choices"></div><p id="chosenSigner" class="muted"></p></div>';
+}
+
+function setupSignerPicker(form,unit,exclude='') {
+ const container=$('signerChoices');
+ let selected='';
+ const draw=()=>{
+  const root=typeof unit==='function'?unit():unit;
+  const query=$('signerSearch').value.trim().toLowerCase();
+  const eligible=loanTeam.filter(p=>scope(root,p.unit)&&p.id!==exclude);
+  if(!eligible.some(p=>p.id===selected))selected='';
+  container.innerHTML=eligible.filter(p=>p.name.toLowerCase().includes(query)).map(p=>
+   '<label><input type="radio" name="signerChoice" value="'+esc(p.id)+'" '+(p.id===selected?'checked':'')+'>'+esc(p.name)+' <span class="muted">'+esc(unitName(p.unit))+'</span></label>'
+  ).join('')||empty(eligible.length?'לא נמצאו שמות התואמים לחיפוש.':'לא נמצאו חיילים בצוות. הוסיפו חיילים במסך הצוות ורעננו את ההשאלות.');
+  $('chosenSigner').textContent=selected?'החותם שנבחר — '+eligible.find(p=>p.id===selected).name:'';
+ };
+ $('signerSearch').oninput=draw;
+ container.onchange=event=>{if(event.target.name==='signerChoice'){selected=event.target.value;draw();}};
+ if(form.elements.unit)form.elements.unit.onchange=()=>{selected='';draw();};
+ draw();
+ return ()=>selected;
+}
+
+async function equipmentPhoto(file) {
+ if(!file?.size)return '';
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>15000000)throw new Error('בחרו תמונת JPEG, PNG או WebP עד 15MB.');
+ const bitmap=await createImageBitmap(file);
+ try{
+  const factor=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  let result=canvas.toDataURL('image/jpeg',.75);
+  if(result.length>700000)result=canvas.toDataURL('image/jpeg',.45);
+  if(result.length>700000)throw new Error('התמונה גדולה מדי גם לאחר הקטנה. בחרו תמונה קטנה יותר.');
+  return result;
+ }finally{bitmap.close();}
+}
+
+function newEquipmentLoan() {
+ if(!loansReady)return;
+ const loanId=id(),operation=id();
+ dialog('השאלה חדשה','<form><div class="formgrid">'+
+  field('שם הפריט','itemName','','text','required maxlength="150"')+
+  field('כמות','quantity',1,'number','required min="1" max="1000000" step="1"')+
+  select('מסגרת הצוות','unit',unitOptions(user().unit,canStock),'required')+
+  field('מספר צ׳ (רשות)','serial','','text','maxlength="100"')+
+  '<label class="full">תמונת הפריט (רשות)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><img id="loanPhotoPreview" class="loan-photo" alt="תצוגה מקדימה של הפריט" hidden></label>'+
+  signerPicker()+'<label class="full">הערה (רשות)<textarea name="note" maxlength="2000" rows="3"></textarea></label></div></form>',async(fd)=>{
+   const signer=chosen();if(!signer)return 'יש לבחור חותם מתוך הצוות.';
+   try{
+    const photo=await equipmentPhoto(fd.get('photo'));
+    const data=await loanApi({action:'create',id:loanId,operationId:operation,unit:fd.get('unit'),name:fd.get('itemName'),quantity:Number(fd.get('quantity')),serial:fd.get('serial'),signer,note:fd.get('note'),photo});
+    equipmentLoans=[data.loan,...equipmentLoans.filter(x=>x.id!==data.loan.id)];render();showEquipmentLoan(data.loan);
+   }catch(error){return error.message;}
+  },'יצירת השאלה');
+ const form=$('dialog-content').querySelector('form');
+ const chosen=setupSignerPicker(form,()=>form.elements.unit.value);
+ let previewUrl='';
+ form.elements.photo.onchange=()=>{
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
+  const file=form.elements.photo.files[0];const preview=$('loanPhotoPreview');preview.hidden=!file;
+  if(file){previewUrl=URL.createObjectURL(file);preview.src=previewUrl;}
+ };
+ $('modal').addEventListener('close',()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);},{once:true});
+}
+
+function showEquipmentLoan(loan) {
+ const active=loan.status==='active'&&loansReady&&canStock(loan.unit);
+ const actions=active?'<div class="actions spaced">'+['transfer','returned','lost','stolen','external'].map(action=>btn(loanActions[action],'loanChange',loan.id+'|'+action)).join('')+'</div>':'';
+ const history=table(['מועד','פעולה','ממי','אל מי / למי הועבר','מי זוכה','מבצע הפעולה','הערה'],loan.history.slice().reverse().map(event=>[
+  loanDate(event.at),esc(loanActions[event.action]),esc(event.from?.name||'—'),esc(event.to?.name||event.recipient||'—'),
+  ['transfer','returned','external'].includes(event.action)?esc(event.from?.name||'—'):'—',esc(event.actor.name),esc(event.note||'—')
+ ]));
+ dialog(loan.name,'<div class="row">'+pill(loanStatuses[loan.status])+pill(unitName(loan.unit))+'</div><p>כמות '+loan.quantity+' · מספר צ׳ '+esc(loan.serial||'לא הוזן')+'</p>'+
+  '<p class="spaced">'+(loan.status==='active'?'חתום כעת על שם ':'החותם האחרון — ')+esc(loan.holder.name)+'</p>'+
+  (loan.hasPhoto?'<img class="loan-photo" src="/api/loans?photo='+encodeURIComponent(loan.id)+'" alt="'+esc(loan.name)+'">':'')+
+  actions+'<h2 class="spaced">היסטוריית השאלה</h2>'+history);
+}
+
+function changeEquipmentLoan(loan,action) {
+ if(!['transfer','returned','lost','stolen','external'].includes(action)||loan.status!=='active')return;
+ const operation=id();
+ dialog(loanActions[action]+' — '+loan.name,'<form><p>הפעולה חלה על מלוא הכמות — '+loan.quantity+'. החותם הנוכחי הוא '+esc(loan.holder.name)+'.</p><div class="formgrid">'+
+  (action==='transfer'?signerPicker():'')+
+  (action==='external'?field('למי הועבר מחוץ לצוות','recipient','','text','required maxlength="150"'):'')+
+  '<label class="full">הערה (רשות)<textarea name="note" rows="3" maxlength="2000"></textarea></label></div></form>',async fd=>{
+   const signer=action==='transfer'?chosen():undefined;
+   if(action==='transfer'&&!signer)return 'יש לבחור חותם חדש מתוך הצוות.';
+   try{
+    const data=await loanApi({id:loan.id,version:loan.version,operationId:operation,action,signer,recipient:fd.get('recipient')||'',note:fd.get('note')});
+    equipmentLoans=equipmentLoans.map(x=>x.id===loan.id?data.loan:x);render();showEquipmentLoan(data.loan);
+   }catch(error){if(error.status===409)await loadEquipmentLoans();return error.message;}
+  },'אישור הפעולה');
+ const form=$('dialog-content').querySelector('form');
+ const chosen=action==='transfer'?setupSignerPicker(form,loan.unit,loan.holder.id):()=>'';
+}
+
+document.addEventListener('input',event=>{if(event.target.id==='loanSearch')$('loanRows').innerHTML=loanRows();});
+document.addEventListener('change',event=>{if(event.target.id==='loanStatus')$('loanRows').innerHTML=loanRows();});
 
 loadSession();
