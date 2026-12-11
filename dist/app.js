@@ -497,8 +497,9 @@ function newEquipmentLoan() {
 function showEquipmentLoan(loan) {
  const active=loan.status==='active'&&loansReady&&canStock(loan.unit);
  const actions=active?'<div class="actions spaced">'+['transfer','returned','lost','stolen','external'].map(action=>btn(loanActions[action],'loanChange',loan.id+'|'+action)).join('')+'</div>':'';
- const history=table(['מועד','פעולה','ממי','אל מי / למי הועבר','מבצע הפעולה','הערה'],loan.history.slice().reverse().map(event=>[
-  loanDate(event.at),esc(loanActions[event.action]),esc(event.from?.name||'—'),esc(event.to?.name||event.recipient||'—'),esc(event.actor.name),esc(event.note||'—')
+ const history=table(['מועד','פעולה','ממי','אל מי / למי הועבר','מי זוכה','מבצע הפעולה','הערה'],loan.history.slice().reverse().map(event=>[
+  loanDate(event.at),esc(loanActions[event.action]),esc(event.from?.name||'—'),esc(event.to?.name||event.recipient||'—'),
+  ['transfer','returned','external'].includes(event.action)?esc(event.from?.name||'—'):'—',esc(event.actor.name),esc(event.note||'—')
  ]));
  dialog(loan.name,'<div class="row">'+pill(loanStatuses[loan.status])+pill(unitName(loan.unit))+'</div><p>כמות '+loan.quantity+' · מספר צ׳ '+esc(loan.serial||'לא הוזן')+'</p>'+
   '<p class="spaced">'+(loan.status==='active'?'חתום כעת על שם ':'החותם האחרון — ')+esc(loan.holder.name)+'</p>'+
