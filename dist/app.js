@@ -556,17 +556,59 @@ function newEquipmentLoan() {
  $('modal').addEventListener('close',()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);},{once:true});
 }
 
+function whatsappPhone(value) {
+ const raw=String(value??'').trim();
+ if(!raw||!/^[+\d\s().-]+$/.test(raw)||raw.slice(1).includes('+'))return '';
+ let digits=raw.replace(/[^\d]/g,'');
+ const international=raw.startsWith('+')||digits.startsWith('00');
+ if(digits.startsWith('00'))digits=digits.slice(2);
+ if(/^05\d{8}$/.test(digits)&&!international)return '972'+digits.slice(1);
+ if(/^97205\d{8}$/.test(digits))digits='972'+digits.slice(4);
+ if(digits.startsWith('972'))return /^9725\d{8}$/.test(digits)?digits:'';
+ return international&&/^[1-9]\d{7,14}$/.test(digits)?digits:'';
+}
+function loanWhatsAppMessages(loan,event) {
+ if(!event||!['create','transfer','returned'].includes(event.action))return [];
+ const date=new Date(event.at);
+ if(!Number.isFinite(date.getTime()))return [];
+ const when=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'2-digit',timeZone:'Asia/Jerusalem'}).format(date).replaceAll('/','.');
+ const line=value=>String(value??'').replace(/[\r\n]+/g,' ').trim();
+ const detail='פריט: '+line(loan.name)+'\nכמות: '+loan.quantity+'\nתאריך: '+when+(loan.serial?'\nמספר צ׳: '+line(loan.serial):'');
+ const recipients=event.action==='create'?[{person:event.to,summary:'נרשמה על שמך השאלת ציוד חדשה.'}]:event.action==='returned'?[{person:event.from,summary:'הציוד הוחזר, והחתימה שלך על ההשאלה זוכתה.'}]:[
+  {person:event.to,summary:'השאלת הציוד הועברה אליך ונרשמה על שמך.'},
+  {person:event.from,summary:'הציוד שהיה חתום על שמך הועבר לחייל אחר, והחתימה שלך על ההשאלה זוכתה.'}
+ ];
+ return recipients.filter(item=>item.person).map(({person,summary})=>{
+  const record=people().find(p=>p.id===person.id);
+  const name=record?.name||person.name;
+  const phone=whatsappPhone(record?.phone);
+  const message='שלום '+line(name)+',\n'+summary+'\n\n'+detail+'\n\nההודעה הופקה ממערכת מסגרת.';
+  return {id:person.id,name,message,url:phone?'https://wa.me/'+phone+'?text='+encodeURIComponent(message):''};
+ });
+}
+const whatsappIcon='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.5 11.6a8.5 8.5 0 0 1-12.7 7.4L3 20.5l1.5-4.7a8.5 8.5 0 1 1 16-4.2Z"/><path d="M8 7.5c-.6 0-1 1-1 1.6 0 2.5 3.9 6.4 6.4 6.4.6 0 1.6-.4 1.6-1l-2-1-1 1c-1.5-.7-2.8-2-3.5-3.5l1-1-1-2Z"/></svg>';
+function loanWhatsAppLinks(loan,event) {
+ if(!canStock(loan.unit))return '';
+ return loanWhatsAppMessages(loan,event).map(item=>item.url?
+  '<a class="btn whatsapp-link" href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc('פתיחת WhatsApp אל '+item.name+' — '+loanActions[event.action])+'" title="ההודעה מוכנה לעריכה ולשליחה ב־WhatsApp">'+whatsappIcon+'<span>'+esc(item.name)+'</span></a>':
+  '<span class="whatsapp-missing"><span class="btn whatsapp-link" role="link" aria-disabled="true" title="יש לעדכן מספר נייד תקין בכרטיס החייל">'+whatsappIcon+'<span>'+esc(item.name)+'</span></span><small>יש לעדכן מספר נייד תקין בכרטיס החייל</small></span>'
+ ).join('');
+}
+
 function showEquipmentLoan(loan) {
  const active=loan.status==='active'&&loansReady&&canStock(loan.unit);
  const actions=active?'<div class="actions spaced">'+['transfer','returned','lost','stolen','external'].map(action=>btn(loanActions[action],'loanChange',loan.id+'|'+action)).join('')+'</div>':'';
- const history=table(['מועד','פעולה','ממי','אל מי / למי הועבר','מי זוכה','מבצע הפעולה','הערה'],loan.history.slice().reverse().map(event=>[
+ const notify=canStock(loan.unit);
+ const latestLinks=loanWhatsAppLinks(loan,loan.history.at(-1));
+ const notification=latestLinks?'<section class="loan-whatsapp spaced"><h2>עדכון ב־WhatsApp על הפעולה האחרונה</h2><p>הקישור פותח שיחה עם הודעה מוכנה. מאשרים את השליחה ב־WhatsApp.</p><div class="actions spaced">'+latestLinks+'</div></section>':'';
+ const history=table(['מועד','פעולה','ממי','אל מי / למי הועבר','מי זוכה','מבצע הפעולה','הערה',...(notify?['עדכון ב־WhatsApp']:[])],loan.history.slice().reverse().map(event=>[
   loanDate(event.at),esc(loanActions[event.action]),esc(event.from?.name||'—'),esc(event.to?.name||event.recipient||'—'),
-  ['transfer','returned','external'].includes(event.action)?esc(event.from?.name||'—'):'—',esc(event.actor.name),esc(event.note||'—')
+  ['transfer','returned','external'].includes(event.action)?esc(event.from?.name||'—'):'—',esc(event.actor.name),esc(event.note||'—'),...(notify?['<div class="actions">'+loanWhatsAppLinks(loan,event)+'</div>']:[])
  ]));
  dialog(loan.name,'<div class="row">'+pill(loanStatuses[loan.status])+pill(unitName(loan.unit))+'</div><p>כמות '+loan.quantity+' · מספר צ׳ '+esc(loan.serial||'לא הוזן')+'</p>'+
   '<p class="spaced">'+(loan.status==='active'?'חתום כעת על שם ':'החותם האחרון — ')+esc(loan.holder.name)+'</p>'+
   (loan.hasPhoto?'<img class="loan-photo" src="/api/loans?photo='+encodeURIComponent(loan.id)+'" alt="'+esc(loan.name)+'">':'')+
-  actions+'<h2 class="spaced">היסטוריית השאלה</h2>'+history);
+  notification+actions+'<h2 class="spaced">היסטוריית השאלה</h2>'+history);
 }
 
 function changeEquipmentLoan(loan,action) {

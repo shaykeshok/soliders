@@ -169,7 +169,7 @@ test('normal UI creates a loan, searches team names, replaces the signer and ret
   return {ok:res.statusCode<400,status:res.statusCode,json:async()=>res.body};
  };
  const source=readFileSync(new URL('../dist/app.js',import.meta.url),'utf8');
- vm.runInContext(source.replace(/loadSession\(\);\s*$/,'')+'\ncurrentUser='+JSON.stringify(platoon)+';',dom.getInternalVMContext());
+ vm.runInContext(source.replace(/loadSession\(\);\s*$/,'')+'\ncurrentUser='+JSON.stringify(platoon)+";state.people=[{id:'one',name:'חייל ראשון',unit:'a',phone:'0541234567'},{id:'two',name:'חייל שני',unit:'a',phone:'0527654321'}];",dom.getInternalVMContext());
  const waitFor=async check=>{
   for(let n=0;n<100;n++){if(check())return;await new Promise(resolve=>setTimeout(resolve,5));}
   assert.fail('UI did not reach expected state');
@@ -187,6 +187,7 @@ test('normal UI creates a loan, searches team names, replaces the signer and ret
   form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
   await waitFor(()=>window.document.querySelector('dialog h2')?.textContent==='ציוד לבדיקת ממשק');
   assert.match(window.document.querySelector('dialog').textContent,/הערת השאלה/);
+  assert.equal(new URL(window.document.querySelector('.loan-whatsapp a').href).pathname,'/972541234567');
   window.document.querySelector('[data-action="loanChange"][data-id$="|transfer"]').click();
   form=window.document.querySelector('dialog form');
   assert.equal(window.document.querySelector('[name="signerChoice"][value="one"]'),null);
@@ -195,6 +196,7 @@ test('normal UI creates a loan, searches team names, replaces the signer and ret
   form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
   await waitFor(()=>window.document.querySelector('dialog h2')?.textContent==='ציוד לבדיקת ממשק');
   assert.match(window.document.querySelector('dialog').textContent,/הועבר לחותם אחר/);
+  const targets=[...window.document.querySelectorAll('.loan-whatsapp a')].map(a=>new URL(a.href).pathname);assert.deepEqual(targets,['/972527654321','/972541234567']);
   window.document.querySelector('[data-action="loanChange"][data-id$="|returned"]').click();
   form=window.document.querySelector('dialog form');form.elements.note.value='הוחזר תקין';
   form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
@@ -202,6 +204,7 @@ test('normal UI creates a loan, searches team names, replaces the signer and ret
   const details=window.document.querySelector('dialog').textContent;
   assert.match(details,/הוחזר תקין/);assert.match(details,/חייל ראשון/);assert.match(details,/חייל שני/);
   assert.equal(window.document.querySelector('[data-action="loanChange"]'),null);
+  const returnedLink=new URL(window.document.querySelector('.loan-whatsapp a').href);assert.equal(returnedLink.pathname,'/972527654321');assert.match(returnedLink.searchParams.get('text'),/הציוד הוחזר/);
   assert.ok(requests>=4);
  }finally{window.close();}
 });
