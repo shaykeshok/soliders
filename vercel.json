@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": null,
+  "buildCommand": "node scripts/initialize-loans.mjs",
   "installCommand": "npm ci",
   "outputDirectory": "dist",
   "rewrites": [
