@@ -11,16 +11,11 @@ const units = [{id:'c',name:'פלוגה א׳'},{id:'a',name:'מחלקה 1',paren
 const roles = {admin:'אדמין',command:'מפקד',logistics:'רס״פ',member:'חייל'};
 const types = ['אימון','קו','פעילות אחרת'];
 const regions = ['צפון','מרכז','דרום'];
-const initial = {
- users:[],
- people:['יובל לוי','נועם כהן','אורי ברק','עדי רז','שחר שלו','תמר גל','דניאל טל','גל צור'].map((name,i)=>({id:'p'+(i+1),name,unit:i<5?'a':'b',region:regions[i%3],gender:i%2?'נקבה':'זכר',number:'DEMO-'+(101+i),marital:'רווק/ה'})),
- events:[{id:'e1',name:'אימון מחלקתי',type:'אימון',unit:'a',start:dateAt(2),end:dateAt(4),people:['p1','p2','p3','p4'],leaves:[{id:'l1',person:'p2',out:dateAt(3),back:dateAt(4),outTime:'17:00',backTime:'08:00'}]},
- {id:'e2',name:'יום קליטה והדרכה',type:'פעילות אחרת',unit:'c',start:dateAt(7),end:dateAt(7),people:['p1','p3','p5','p6'],leaves:[]},
- {id:'e3',name:'תרגול היערכות',type:'אימון',unit:'b',start:dateAt(11),end:dateAt(12),people:['p6','p7','p8'],leaves:[]}],
- stock:[{id:'s1',name:'אפוד זוהר',unit:'c',qty:18,min:8},{id:'s2',name:'ערכת כתיבה',unit:'a',qty:4,min:6},{id:'s3',name:'בקבוק מים רב-פעמי',unit:'b',qty:15,min:10}]
-};
-let state;
-try { state = JSON.parse(localStorage.getItem('misgeret-v1')) || structuredClone(initial); } catch { state=structuredClone(initial); }
+const initial = {users:[],people:[],events:[],stock:[],catalogs:[]};
+let state=structuredClone(initial);
+let baseline=structuredClone(initial);
+let pendingSave=null;
+let lastSaveRequest=null;
 let currentUser = null;
 let serverMembers = [];
 let month = new Date();
@@ -48,7 +43,7 @@ const icons = {
 };
 const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key==='loans'?'stock':key]+'</svg>';
 const pages = {home:'סקירה כללית',people:'הצוות',calendar:'יומן אירועים',reports:'דוחות',stock:'מלאי',admin:'ניהול הרשאות'};
-pages.loans='השאלות ציוד';
+pages.loans='השאלות ציוד';pages.catalogs='רשימות מערכת';icons.catalogs=icons.admin;
 const btn = (label,action,ident='',variant='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(ident)+'">'+esc(label)+'</button>';
 const opt = (value,label,selected)=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>';
 const unitOptions = (value, predicate=canUnit)=>units.filter(u=>predicate(u.id)).map(u=>opt(u.id,u.name,value)).join('');
@@ -59,7 +54,7 @@ const table = (headers,rows)=>'<div class="tablewrap"><table><thead><tr>'+header
 const card = body => '<section class="card pad">'+body+'</section>';
 const section = (title,link='',caption='')=>'<div class="sectionhead"><h2>'+title+'</h2>'+(link?'<a href="#'+link+'">'+caption+' ←</a>':'')+'</div>';
 const eventRow = e => '<div class="row"><div class="rowTitle"><div class="datebox"><strong>'+Number(e.start.slice(8))+'</strong>'+format(e.start,{month:'short'})+'</div><div><strong>'+esc(e.name)+'</strong><div class="muted">'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+'</div></div></div><div class="actions">'+pill(e.type)+btn('פרטים','event',e.id)+'</div></div>';
-const permitted = page => (page!=='admin'||user().role==='admin') && (page!=='stock'||user().role!=='member');
+const permitted = page => (!['admin','catalogs'].includes(page)||user().role==='admin') && (page!=='stock'||user().role!=='member');
 function dashboard() {
  const upcoming=events().filter(e=>e.end>=today).sort((a,b)=>a.start.localeCompare(b.start));
  const metric=(label,val,caption,key)=>'<div class="metric"><div>'+label+'<span class="icon">'+icon(key)+'</span></div><strong>'+val+'</strong><small>'+caption+'</small></div>';
@@ -97,26 +92,58 @@ function inventory(){
  return head('ניהול מלאי','כמויות וספי מינימום לפי מסגרת',btn('+ פריט חדש','stockNew','','primary'))+card(list.length?table(['פריט','מסגרת','כמות','סף מינימום','מצב','פעולות'],list.map(s=>[esc(s.name),esc(unitName(s.unit)),s.qty,s.min,s.qty<s.min?'<span class="stocklow">מתחת לסף</span>':pill('תקין'),'<div class="actions">'+btn('עדכון','stockEdit',s.id)+btn('מחיקה','stockDelete',s.id,'danger')+'</div>'])):empty('אין פריטים במלאי'));
 }
 function admin(){
- return head('ניהול הרשאות','המשתמשים והשיוכים שנקבעו במערכת')+
- card('<p class="notice">ההרשאות נקבעות בהגדרות השרת. לשינוי תפקיד או מסגרת יש לפנות למנהל המערכת.</p>'+
- table(['שם','דוא״ל','תפקיד','מסגרת'],serverMembers.map(u=>[esc(u.name||u.email),esc(u.email),pill(roles[u.role]),u.unit?esc(unitName(u.unit)):'—'])));
+ return head('ניהול הרשאות','משתמשים, תפקידים ומסגרות',btn('+ משתמש חדש','userNew','','primary'))+card(table(['שם','דוא״ל','תפקיד','מסגרת','פעולות'],state.users.map(u=>[esc(u.name),esc(u.email),pill(roles[u.role]),esc(unitName(u.unit)),btn('עריכה','userEdit',u.id)+btn('הסרה','userDelete',u.id,'danger')])));
 }
-const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,loans:loansScreen};
+function userForm(u={role:'command'}){
+ dialog('הרשאות משתמש','<form><div class="formgrid">'+field('שם','name',u.name,'text','required')+field('דוא״ל Google','email',u.email,'email','required '+(u.id?'readonly':''))+select('תפקיד','role',Object.entries(roles).map(([v,n])=>opt(v,n,u.role)).join(''))+select('מסגרת','unit',opt('','ללא מסגרת',u.unit)+unitOptions(u.unit))+select('חייל משויך למשתמש בתפקיד חייל','person',opt('','ללא שיוך',u.person)+state.people.map(p=>opt(p.id,p.name,u.person)).join(''))+'</div></form>',fd=>{const data=Object.fromEntries(fd);data.email=data.email.trim().toLowerCase();data.id=data.email;const old=state.users.find(x=>x.id===u.id);if(old)Object.assign(old,data);else state.users.push(data);return finish();});
+}
+const catalogLabels={licenses:'רישיונות נהיגה',courses:'קורסים',qualifications:'הסמכות נשק'};
+function catalogs(){return head('רשימות מערכת','סוגי רישיונות, קורסים והסמכות')+Object.entries(catalogLabels).map(([key,label])=>card(section(label)+btn('+ הוספת סוג','catalogNew',key)+table(['שם','פעולות'],state.catalogs.filter(c=>c.category===key).map(c=>[esc(c.name),btn('מחיקה','catalogDelete',c.id,'danger')])))).join('');}
+function catalogField(category,value){
+ const chosen=Array.isArray(value)?value:(value?[value]:[]);const names=[...new Set([...state.catalogs.filter(c=>c.category===category).map(c=>c.name),...chosen])];
+ return '<fieldset><legend>'+catalogLabels[category]+'</legend>'+names.map(name=>'<label><input type="checkbox" name="'+category+'" value="'+esc(name)+'" '+(chosen.includes(name)?'checked':'')+'>'+esc(name)+'</label>').join('')+(!names.length?'<span class="muted">אין סוגים מוגדרים. ניתן להוסיף במסך רשימות מערכת.</span>':'')+'</fieldset>';
+}
+const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,catalogs,loans:loansScreen};
 function render(){
  if (!currentUser) return;
  const requested=location.hash.slice(1);
  const page=Object.hasOwn(pages,requested)&&permitted(requested)?requested:'home';
  $('nav').innerHTML=Object.keys(pages).filter(permitted).map(k=>'<a class="navlink '+(k===page?'active':'')+'" '+(k===page?'aria-current="page"':'')+' href="#'+k+'">'+icon(k)+pages[k]+'</a>').join('');
- $('account').innerHTML='<div><strong>'+esc(currentUser.name)+'</strong><div class="muted">'+esc(roles[currentUser.role])+' · '+esc(unitName(currentUser.unit))+'</div></div>'+btn('התנתקות','signOut');
+ $('account').innerHTML='<div><strong>'+esc(currentUser.name)+'</strong><div class="muted">'+esc(roles[currentUser.role])+' · '+esc(unitName(currentUser.unit))+'</div></div>'+btn('רענון נתונים','dataRefresh')+btn('התנתקות','signOut');
  $('crumb').textContent='מסגרת / '+pages[page];
  $('view').innerHTML=renderers[page]();
 }
-function save(message='השינויים נשמרו'){
- try { localStorage.setItem('misgeret-v1',JSON.stringify(state)); } catch { message='השינויים זמינים עד סגירת הדף'; }
- render();
- $('toast').textContent=message;
- clearTimeout(toastTimer);
- toastTimer=setTimeout(()=>$('toast').textContent='',3200);
+async function dataApi(body){
+ const response=await fetch('/api/data',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+ const data=await response.json();if(!response.ok)throw new Error(data.error||'לא ניתן לשמור נתונים');return data;
+}
+function applyData(data){state=data;baseline=structuredClone(data);serverMembers=data.users;units.splice(0,units.length,...data.units);}
+async function save(message='השינויים נשמרו במסד הנתונים'){
+ if(pendingSave)throw new Error('ממתינים לסיום השמירה הקודמת');
+ const changes=[];
+ for(const kind of ['people','events','stock','users','catalogs']){
+  const old=new Map((baseline[kind]||[]).map(x=>[x.id,x]));
+  for(const data of state[kind]||[]){const before=old.get(data.id);old.delete(data.id);if(JSON.stringify(before)!==JSON.stringify(data))changes.push({kind,data,version:before?._version});}
+  for(const data of old.values())changes.push({kind,data,version:data._version,deleted:true});
+ }
+ const fingerprint=JSON.stringify(changes);
+ const operation=lastSaveRequest?.fingerprint===fingerprint?lastSaveRequest.operation:{operationId:id(),changes};
+ lastSaveRequest={fingerprint,operation};
+ pendingSave=dataApi(operation);
+ try{applyData(await pendingSave);lastSaveRequest=null;render();$('toast').textContent=message;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4000);}
+ catch(error){state=structuredClone(baseline);render();throw error;}
+ finally{pendingSave=null;}
+}
+async function importLegacy(){
+ let raw;try{raw=localStorage.getItem('misgeret-v1');}catch{return;}
+ if(!raw||user().role==='member')return;
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+ const marker='misgeret-db-import:'+user().id;
+ if(localStorage.getItem(marker)===digest)return;
+ const legacy=JSON.parse(raw);const changes=[];
+ for(const kind of ['people','events','stock'])for(const data of legacy[kind]||[])changes.push({kind,data});
+ if(changes.length){const result=await dataApi({operationId:id(),import:true,changes});applyData(result);$('toast').textContent='ייבוא נתוני הדפדפן הושלם. '+result.imported+' רשומות נשמרו. '+result.skipped+' רשומות קיימות או מחוץ להרשאה דולגו. העותק המקורי בדפדפן נשמר.';}
+ localStorage.setItem(marker,digest);
 }
 const field = (label,name,val='',type='text',more='')=>'<label>'+label+'<input type="'+type+'" name="'+name+'" value="'+esc(val)+'" '+more+'></label>';
 const select = (label,name,options,more='')=>'<label>'+label+'<select name="'+name+'" '+more+'>'+options+'</select></label>';
@@ -134,22 +161,23 @@ function dialog(title,body,onsubmit,submitLabel='שמירה'){
    try {
     const error=await onsubmit(new FormData(form),form);
     if(error){const notice=form.querySelector('[role="alert"]');notice.textContent=error;notice.hidden=false;}
-   } catch { const notice=form.querySelector('[role="alert"]');notice.textContent='השמירה לא הושלמה. נסו שוב.';notice.hidden=false; }
+   } catch(error) { const notice=form.querySelector('[role="alert"]');notice.textContent=error.message||'השמירה לא הושלמה. נסו שוב.';notice.hidden=false; }
    finally { submit.disabled=false; }
   };
  }
  if(!$('modal').open)$('modal').showModal();
 }
-function finish(message){$('modal').close();save(message);}
+async function finish(message){await save(message);$('modal').close();}
 function personForm(p={unit:user().unit}){
+ const personId=p.id||id();
  const edit=canManage(p.unit)||(!p.id&&user().role==='admin');
  const children=p.children??[];
- dialog(p.id?'כרטיס חייל':'הוספת חייל','<form><p class="notice">השתמשו בפרטים פיקטיביים בלבד בסביבת ההדגמה.</p><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
+ dialog(p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
  field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',unitOptions(p.unit,canManage),'required')+
  field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
  field('סוג רכב','vehicleType',p.vehicleType,'text','maxlength="100"')+field('צבע רכב','vehicleColor',p.vehicleColor,'text','maxlength="50"')+field('מספר רכב','vehicleNumber',p.vehicleNumber,'text','maxlength="30"')+
- field('רישיונות נהיגה','licenses',p.licenses)+field('הסמכות נשק','qualifications',p.qualifications)+field('קורסים','courses',p.courses)+
+ catalogField('licenses',p.licenses)+catalogField('qualifications',p.qualifications)+catalogField('courses',p.courses)+
  select('סוג הנשק שעליו החייל חותם','weaponType',['','מיקרו תבור','M4'].map(v=>opt(v,v||'לא הוגדר',p.weaponType)).join(''))+
  select('צד הנשק','weaponSide',['','ימין','שמאל'].map(v=>opt(v,v||'לא הוגדר',p.weaponSide)).join(''))+
  select('מצב משפחתי','marital',['רווק/ה','נשוי/אה'].map(v=>opt(v,v,p.marital)).join(''))+
@@ -162,22 +190,11 @@ function personForm(p={unit:user().unit}){
    data.children=Array.from({length:Number(data.childCount)},(_,i)=>({name:fd.get('childName'+i),age:fd.get('childAge'+i)}));
   }else{data.partner='';data.partnerPhone='';data.children=[];}
   for(const key of Object.keys(data))if(/^(childCount|childName|childAge)/.test(key))delete data[key];
-  const personId=p.id||id();
-  try{await loanApi({action:'saveMember',record:{id:personId,name:data.name,unit:data.unit}});}
-  catch(error){if(!['DB_NOT_CONFIGURED','DB_NOT_INITIALIZED'].includes(error.code))return error.message;}
+  for(const category of Object.keys(catalogLabels))data[category]=fd.getAll(category);
   if(p.id){
-   if(p.unit!==data.unit){
-    for(const e of state.events){
-     if(!scope(e.unit,data.unit)){
-      e.people=e.people.filter(pid=>pid!==p.id);
-      e.leaves=e.leaves.filter(l=>l.person!==p.id);
-     }
-    }
-    for(const u of state.users)if(u.person===p.id)u.unit=data.unit;
-   }
-   Object.assign(p,data);
+   Object.assign(state.people.find(x=>x.id===p.id),data);
   }else state.people.push({...data,id:personId});
-  finish();
+  return finish();
  }:null);
  const form=$('dialog-content').querySelector('form');
  if(!edit){
@@ -193,6 +210,7 @@ function personForm(p={unit:user().unit}){
  renderChildren();
 }
 function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]}){
+ const eventId=e.id||id();
  dialog(e.id?'עריכת אירוע':'אירוע חדש','<form><div class="formgrid">'+
  field('שם האירוע','name',e.name,'text','required')+select('סוג פעילות','type',types.map(t=>opt(t,t,e.type)).join(''))+
  select('מסגרת','unit',unitOptions(e.unit,canManage),'required')+
@@ -206,10 +224,9 @@ function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]
   if(e.leaves.some(l=>participants.includes(l.person)&&(l.out<data.start||l.back>data.end)))return 'יש לעדכן את היציאות החורגות מטווח האירוע לפני שינוי התאריכים';
   data.people=participants;
   data.leaves=e.leaves.filter(l=>participants.includes(l.person));
-  if(e.id)Object.assign(e,data);else state.events.push({...data,id:id()});
+  if(e.id)Object.assign(state.events.find(x=>x.id===e.id),data);else state.events.push({...data,id:eventId});
   month=new Date(data.start+'T12:00:00');
-  finish();
-  location.hash='calendar';
+  return finish().then(()=>{location.hash='calendar';});
  });
  const form=$('dialog-content').querySelector('form');
  const chosen=new Set(e.people);
@@ -271,27 +288,29 @@ async function copyEntryApprovals(event,button) {
 }
 
 function leaveForm(e,l={out:e.start,back:e.end}){
+ const leaveId=l.id||id();
  dialog(l.id?'עריכת יציאה':'רישום יציאה','<form><div class="formgrid">'+select('חייל','person',visibleParticipants(e).map(p=>opt(p.id,p.name,l.person)).join(''),'required')+
  field('תאריך יציאה','out',l.out,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת יציאה (רשות)','outTime',l.outTime,'time')+
  field('תאריך חזרה','back',l.back,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת חזרה (רשות)','backTime',l.backTime,'time')+'</div></form>',fd=>{
   const data=Object.fromEntries(fd);
   if(data.back<data.out||(data.back===data.out&&data.outTime&&data.backTime&&data.backTime<data.outTime))return 'החזרה חייבת להיות בשעת היציאה או אחריה';
   if(!e.people.includes(data.person)||data.out<e.start||data.back>e.end)return 'יש לבחור משתתף וטווח בתוך תאריכי האירוע';
-  if(l.id)Object.assign(l,data);else e.leaves.push({...data,id:id()});
-  save();showEvent(e);
+  const current=state.events.find(x=>x.id===e.id);if(l.id)Object.assign(current.leaves.find(x=>x.id===l.id),data);else current.leaves.push({...data,id:leaveId});
+  return save().then(()=>showEvent(state.events.find(x=>x.id===e.id)));
  });
 }
 function stockForm(s={unit:user().unit,min:0,qty:0}){
+ const stockId=s.id||id();
  dialog(s.id?'עדכון פריט':'פריט מלאי חדש','<form><div class="formgrid">'+field('שם הפריט','name',s.name,'text','required')+select('מסגרת','unit',unitOptions(s.unit,canStock),'required')+field('כמות','qty',s.qty,'number','min="0" step="1" required')+field('סף מינימום','min',s.min,'number','min="0" step="1" required')+'</div></form>',fd=>{
   const data=Object.fromEntries(fd);
   if(!data.name.trim()||!canStock(data.unit))return 'יש להזין שם פריט ולבחור מסגרת';
   data.qty=Number(data.qty);data.min=Number(data.min);
-  if(s.id)Object.assign(s,data);else state.stock.push({...data,id:id()});
-  finish();
+  if(s.id)Object.assign(state.stock.find(x=>x.id===s.id),data);else state.stock.push({...data,id:stockId});
+  return finish();
  });
 }
 function confirmDelete(label,apply){
- dialog('אישור מחיקה','<form><p>'+esc(label)+'</p></form>',async()=>{try{await apply();finish('הרשומה נמחקה');}catch(error){return error.message;}},'מחיקה');
+ dialog('אישור מחיקה','<form><p>'+esc(label)+'</p></form>',async()=>{try{await apply();await finish('הרשומה נמחקה');}catch(error){return error.message;}},'מחיקה');
 }
 function download(){
  const safe=value=>{let s=String(value);if(/^[\s]*[=+@-]|^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
@@ -312,6 +331,12 @@ document.addEventListener('click',ev=>{
  const p=people().find(x=>x.id===ident);
  const s=stock().find(x=>x.id===ident);
  switch(action){
+  case 'dataRefresh': if(!pendingSave){control.disabled=true;dataApi().then(data=>{applyData(data);render();}).catch(error=>{$('toast').textContent=error.message;control.disabled=false;});}break;
+  case 'userNew': if(user().role==='admin')userForm();break;
+  case 'userEdit': if(user().role==='admin')userForm(state.users.find(x=>x.id===ident));break;
+  case 'userDelete': if(user().role==='admin')confirmDelete('להסיר הרשאת גישה?',()=>{state.users=state.users.filter(x=>x.id!==ident);});break;
+  case 'catalogNew': {const catalogId=id();if(user().role==='admin'&&catalogLabels[ident])dialog('הוספת סוג','<form>'+field('שם','name','','text','required')+'</form>',fd=>{state.catalogs.push({id:catalogId,name:fd.get('name'),category:ident});return finish();});break;}
+  case 'catalogDelete': if(user().role==='admin')confirmDelete('למחוק את הסוג מהרשימה? הפרטים השמורים בחיילים יישמרו.',()=>{state.catalogs=state.catalogs.filter(x=>x.id!==ident);});break;
   case 'copyEntryApprovals': if(e&&['admin','command','logistics'].includes(user().role))copyEntryApprovals(e,control);break;
   case 'selectEntryText': {const text=$('entryApprovalText');if(text){text.focus();text.select();}break;}
   case 'loanNew': if(['admin','command','logistics'].includes(user().role))newEquipmentLoan();break;
@@ -324,11 +349,8 @@ document.addEventListener('click',ev=>{
   case 'current': month=new Date();render();break;
   case 'personNew': if(canManage(user().unit))personForm();break;
   case 'person': if(p)personForm(p);break;
-  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהצוות, מהאירועים ומחשבונות ההדגמה המשויכים?',async()=>{
-   try{await loanApi({action:'removeMember',record:{id:p.id}});}catch(error){if(!['DB_NOT_CONFIGURED','DB_NOT_INITIALIZED'].includes(error.code))throw error;}
+  case 'personDelete': if(p&&canManage(p.unit))confirmDelete('למחוק את '+p.name+' מהצוות ומהאירועים המשויכים?',async()=>{
    state.people=state.people.filter(x=>x.id!==p.id);
-   state.users=state.users.filter(x=>x.person!==p.id);
-   for(const item of state.events){item.people=item.people.filter(pid=>pid!==p.id);item.leaves=item.leaves.filter(x=>x.person!==p.id);}
   });break;
   case 'eventNew': if(canManage(user().unit))eventForm();break;
   case 'event': if(e)showEvent(e);break;
@@ -336,7 +358,7 @@ document.addEventListener('click',ev=>{
   case 'eventDelete': if(e&&canManage(e.unit))confirmDelete('למחוק את האירוע '+e.name+' ואת היציאות שנרשמו בו?',()=>state.events=state.events.filter(x=>x.id!==e.id));break;
   case 'leaveNew': if(e&&canManage(e.unit)&&visibleParticipants(e).length)leaveForm(e);break;
   case 'leaveEdit': if(e&&l&&canManage(e.unit))leaveForm(e,l);break;
-  case 'leaveDelete': if(e&&l&&canManage(e.unit))dialog('מחיקת יציאה','<form><p>למחוק את רישום היציאה?</p></form>',()=>{e.leaves=e.leaves.filter(x=>x.id!==l.id);save('היציאה נמחקה');showEvent(e);},'מחיקה');break;
+  case 'leaveDelete': if(e&&l&&canManage(e.unit))dialog('מחיקת יציאה','<form><p>למחוק את רישום היציאה?</p></form>',()=>{e.leaves=e.leaves.filter(x=>x.id!==l.id);return save('היציאה נמחקה').then(()=>showEvent(state.events.find(x=>x.id===e.id)));},'מחיקה');break;
   case 'stockNew': if(canStock(user().unit))stockForm();break;
   case 'stockEdit': if(s)stockForm(s);break;
   case 'stockDelete': if(s)confirmDelete('למחוק את פריט המלאי '+s.name+'?',()=>state.stock=state.stock.filter(x=>x.id!==s.id));break;
@@ -348,6 +370,7 @@ document.addEventListener('change',ev=>{
  if(ev.target.id==='unitFilter'){filters.unit=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
 });
 window.addEventListener('hashchange',()=>{render();if(location.hash==='#loans')loadEquipmentLoans().then(render);});
+window.addEventListener('focus',async()=>{if(!currentUser||pendingSave||$('modal').open)return;try{applyData(await dataApi());render();}catch{$('toast').textContent='הרענון נכשל. נסו לטעון מחדש.';}});
 
 function loginScreen(message, canSignIn=false) {
  currentUser=null;
@@ -377,7 +400,8 @@ async function loadSession() {
    throw new Error('Invalid account membership');
   }
   currentUser=Object.freeze(data.user);
-  serverMembers=data.members||[];
+  applyData(await dataApi());
+  try{await importLegacy();}catch(error){$('toast').textContent='הייבוא טרם הושלם. הנתונים בדפדפן נשמרו. '+error.message;}
   filters={search:'',unit:''};
   if (location.search) history.replaceState(null,'',location.pathname+location.hash);
   if(location.hash==='#loans')await loadEquipmentLoans();
@@ -432,11 +456,6 @@ async function loadEquipmentLoans() {
  loansLoading=(async()=>{
   try{
    let data=await loanApi();
-   if(['admin','command'].includes(user().role)){
-    const records=people().filter(p=>!String(p.number||'').startsWith('DEMO-')).map(p=>({id:p.id,name:p.name,unit:p.unit}));
-    for(let n=0;n<records.length;n+=500)await loanApi({action:'syncTeam',records:records.slice(n,n+500)});
-    if(records.length)data=await loanApi();
-   }
    equipmentLoans=data.loans;loanTeam=data.team;loansReady=true;loanLoadError='';
   }catch(error){loansReady=false;loanLoadError=error.code||error.message;}
   finally{loansLoading=null;}

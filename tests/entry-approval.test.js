@@ -67,6 +67,7 @@ test('event copy button writes text to clipboard and exposes manual copy if perm
 test('vehicle fields save through the normal soldier form and survive reopening older cards',async()=>{
  const dom=setup();try{
   const window=dom.window;
+  window.fetch=async(url,options)=>{assert.equal(url,'/api/data');const request=JSON.parse(options.body);assert.ok(request.changes.some(c=>c.kind==='people'));return {ok:true,json:async()=>({...window.eval('structuredClone(state)'),units:window.eval('structuredClone(units)')})};};
   window.eval("personForm({unit:'a'})");
   const form=window.document.querySelector('dialog form');
   form.elements.name.value='חייל עם רכב';
@@ -79,7 +80,8 @@ test('vehicle fields save through the normal soldier form and survive reopening 
   form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
   for(let n=0;n<50&&window.document.querySelector('dialog').open;n++)await new Promise(resolve=>setTimeout(resolve,5));
   assert.equal(window.document.querySelector('dialog').open,false);
-  const saved=JSON.parse(window.localStorage.getItem('misgeret-v1')).people.find(person=>person.name==='חייל עם רכב');
+  const saved=window.eval("state.people.find(person=>person.name==='חייל עם רכב')");
+  assert.equal(window.localStorage.getItem('misgeret-v1'),null);
   assert.equal(saved.vehicleType,'רכב נוסף');assert.equal(saved.vehicleColor,'כחול');assert.equal(saved.vehicleNumber,'00-123-45');
   window.eval("personForm(state.people.find(person=>person.name==='חייל עם רכב'))");
   assert.equal(window.document.querySelector('dialog form').elements.vehicleNumber.value,'00-123-45');

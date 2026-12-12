@@ -30,8 +30,7 @@ const action=(loan,change,extra={})=>({id:loan.id,version:loan.version,operation
 before(async()=>{
  process.env.AUTH_URL='https://soliders.vercel.app';
  db=new PGlite();await initializeLoans(db);
- const res=await api({action:'syncTeam',records:[{id:'one',name:'חייל ראשון',unit:'a'},{id:'two',name:'חייל שני',unit:'a'},{id:'outside',name:'חייל מחלקה אחרת',unit:'b'}]},admin);
- assert.equal(res.statusCode,200);
+ for(const p of [{id:'one',name:'חייל ראשון',unit:'a'},{id:'two',name:'חייל שני',unit:'a'},{id:'outside',name:'חייל מחלקה אחרת',unit:'b'}])await db.query('INSERT INTO loan_team_members(id,name,unit_id) VALUES($1,$2,$3)',[p.id,p.name,p.unit]);
 });
 after(async()=>{await db.close();});
 
@@ -69,7 +68,7 @@ test('all write paths require authentication, role, team membership and same ori
  assert.equal((await api(input({signer:'missing'}))).statusCode,400);
  assert.equal((await api(action(loan,'transfer',{signer:'outside'}))).statusCode,400);
  assert.equal((await api(action(loan,'returned'),other)).statusCode,404);
- assert.equal((await api({action:'syncTeam',records:[{id:'fake',name:'fake',unit:'b'}]})).statusCode,403);
+ assert.equal((await api({action:'syncTeam',records:[{id:'fake',name:'fake',unit:'b'}]})).statusCode,409);
  assert.equal((await api({action:'initialize'},platoon)).statusCode,403);
  const res=response();
  await handleLoans({method:'POST',headers:{origin:'https://other.example','content-type':'application/json'},body:input()},res,{db,session:async()=>({user:admin})});
@@ -128,10 +127,10 @@ test('bad quantities and long notes are rejected and missing DB returns explicit
 test('removed team members cannot sign again through stale browser imports, history remains',async()=>{
  const personId=randomUUID();
  const record={id:personId,name:'חותם שיצא מהצוות',unit:'a'};
- assert.equal((await api({action:'saveMember',record})).statusCode,200);
+ await db.query('INSERT INTO loan_team_members(id,name,unit_id) VALUES($1,$2,$3)',[personId,record.name,record.unit]);
  const loan=(await api(input({signer:personId}))).body.loan;
- assert.equal((await api({action:'removeMember',record:{id:personId}})).statusCode,200);
- assert.equal((await api({action:'syncTeam',records:[record]})).statusCode,200);
+ await db.query('UPDATE loan_team_members SET active=false WHERE id=$1',[personId]);
+ assert.equal((await api({action:'syncTeam',records:[record]})).statusCode,409);
  assert.equal((await api(input({signer:personId}))).statusCode,400);
  assert.ok(!(await api(null)).body.team.some(person=>person.id===personId));
  assert.equal((await readLoan(db,loan.id)).history[0].to.name,record.name);

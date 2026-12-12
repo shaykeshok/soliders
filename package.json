@@ -4,7 +4,9 @@
   "type": "module",
   "dependencies": {
     "@auth/core": "0.41.3",
-    "@neondatabase/serverless": "1.2.2"
+    "@neondatabase/serverless": "1.2.2",
+    "pg": "8.23.1",
+    "@vercel/functions": "4.0.0"
   },
   "scripts": {
     "test": "node --test tests/*.test.js"
