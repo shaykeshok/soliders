@@ -45,36 +45,7 @@ export async function handleLoans(req, res, dependencies = {}) {
       await initializeLoans(db);
       return res.status(200).json({ initialized: true });
     }
-    if (['saveMember', 'removeMember'].includes(input.action)) {
-      if (!['admin', 'command'].includes(user.role)) throw new LoanError('FORBIDDEN', 403);
-      const id = text(input.record?.id, 100, true);
-      const { rows } = await db.query('SELECT unit_id AS unit FROM loan_team_members WHERE id=$1', [id]);
-      if (rows[0] && !canWriteUnit(user, rows[0].unit)) throw new LoanError('FORBIDDEN', 403);
-      if (input.action === 'removeMember') {
-        await db.query('UPDATE loan_team_members SET active=false WHERE id=$1', [id]);
-      } else {
-        const { unit, name } = input.record;
-        if (!loanUnits.some(value => value.id === unit) || !canWriteUnit(user, unit)) throw new LoanError('FORBIDDEN', 403);
-        await db.query(`INSERT INTO loan_team_members(id,unit_id,name) VALUES($1,$2,$3)
-          ON CONFLICT(id) DO UPDATE SET unit_id=EXCLUDED.unit_id,name=EXCLUDED.name,active=true`, [id, unit, text(name, 150, true)]);
-      }
-      return res.status(200).json({ saved: true });
-    }
-    if (input.action === 'syncTeam') {
-      if (!['admin', 'command'].includes(user.role)) throw new LoanError('FORBIDDEN', 403);
-      if (!Array.isArray(input.records) || input.records.length > 500) throw new LoanError('רשימת חיילים לא תקינה');
-      const records = input.records.map(record => {
-        if (!loanUnits.some(unit => unit.id === record.unit) || !canWriteUnit(user, record.unit)) {
-          throw new LoanError('חייל מחוץ למסגרת המורשית', 403);
-        }
-        return { id: text(record.id, 100, true), name: text(record.name, 150, true), unit_id: record.unit };
-      });
-      if (new Set(records.map(record => record.id)).size !== records.length) throw new LoanError('מזהי חיילים כפולים');
-      await db.query(`INSERT INTO loan_team_members(id,unit_id,name)
-        SELECT id,unit_id,name FROM jsonb_to_recordset($1::jsonb) AS x(id text,unit_id text,name text)
-        ON CONFLICT(id) DO NOTHING`, [JSON.stringify(records)]);
-      return res.status(200).json({ synced: true });
-    }
+    if (['saveMember','removeMember','syncTeam'].includes(input.action)) throw new LoanError('ניהול הצוות מתבצע במסך החיילים', 409);
     operationId(input.id);
     operationId(input.operationId);
     if (input.action === 'create') {
