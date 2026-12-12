@@ -148,6 +148,7 @@ function personForm(p={unit:user().unit}){
  field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',unitOptions(p.unit,canManage),'required')+
  field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
+ field('סוג רכב','vehicleType',p.vehicleType,'text','maxlength="100"')+field('צבע רכב','vehicleColor',p.vehicleColor,'text','maxlength="50"')+field('מספר רכב','vehicleNumber',p.vehicleNumber,'text','maxlength="30"')+
  field('רישיונות נהיגה','licenses',p.licenses)+field('הסמכות נשק','qualifications',p.qualifications)+field('קורסים','courses',p.courses)+
  select('סוג הנשק שעליו החייל חותם','weaponType',['','מיקרו תבור','M4'].map(v=>opt(v,v||'לא הוגדר',p.weaponType)).join(''))+
  select('צד הנשק','weaponSide',['','ימין','שמאל'].map(v=>opt(v,v||'לא הוגדר',p.weaponSide)).join(''))+
@@ -224,11 +225,51 @@ function showEvent(e){
  const editable=canManage(e.unit), participants=visibleParticipants(e), leaves=visibleLeaves(e);
  const personName=pid=>participants.find(p=>p.id===pid)?.name??'';
  dialog(e.name,'<p>'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+' · '+esc(e.type)+'</p>'+
- '<div class="spaced">'+section('משתתפים')+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
+ '<div class="spaced"><div class="sectionhead"><h2>משתתפים</h2>'+(['admin','command','logistics'].includes(user().role)&&participants.length?btn('העתקת אישורי כניסה','copyEntryApprovals',e.id):'')+'</div>'+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
  '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div>'+
  (leaves.length?table(['חייל','יציאה','חזרה',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
  (editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
 }
+
+function entryApprovalText(event) {
+ const start=String(event.start||'').slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(start))throw new Error('תאריך תחילת האירוע אינו תקין.');
+ const date=new Date(start+'T12:00:00Z');
+ if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==start)throw new Error('תאריך תחילת האירוע אינו תקין.');
+ const participants=visibleParticipants(event);
+ if(!participants.length)throw new Error('אין משתתפים הרשומים לאירוע במסגרת שלך.');
+ const weekday=new Intl.DateTimeFormat('he-IL',{weekday:'long',timeZone:'Asia/Jerusalem'}).format(date);
+ const displayDate=start.split('-').reverse().join('/');
+ const value=field=>String(field??'').trim().replace(/[\r\n]+/g,' ')||'לא הוזן';
+ const blocks=participants.map(person=>[
+  'שם מלא: '+value(person.name),
+  'פלאפון: '+value(person.phone),
+  'מ.א.: '+value(person.number),
+  'ת.ז.: '+value(person.identity),
+  'סוג רכב: '+value(person.vehicleType),
+  'צבע: '+value(person.vehicleColor),
+  'מספר רכב: '+value(person.vehicleNumber)
+ ].join('\n'));
+ return 'פורמט אישור כניסה למשמר הנגב סיירת 846\n'+weekday+' תאריך '+displayDate+'\n\n'+blocks.join('\n\n');
+}
+
+async function copyEntryApprovals(event,button) {
+ button.disabled=true;
+ try {
+  const text=entryApprovalText(event);
+  try {
+   await navigator.clipboard.writeText(text);
+   $('toast').textContent='הועתקו אישורי הכניסה לכל '+visibleParticipants(event).length+' המשתתפים בתצוגה.';
+   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4000);
+  } catch {
+   dialog('אישורי כניסה להעתקה','<p>אפשר לסמן את הטקסט ולהעתיק אותו ידנית.</p><textarea id="entryApprovalText" aria-label="אישורי כניסה" dir="rtl" rows="16" readonly style="width:100%;margin-top:12px">'+esc(text)+'</textarea><div class="formfoot">'+btn('סימון הטקסט','selectEntryText')+'</div>');
+   $('entryApprovalText').focus();$('entryApprovalText').select();
+  }
+ } catch(error) {
+  $('toast').textContent=error.message;
+ } finally { button.disabled=false; }
+}
+
 function leaveForm(e,l={out:e.start,back:e.end}){
  dialog(l.id?'עריכת יציאה':'רישום יציאה','<form><div class="formgrid">'+select('חייל','person',visibleParticipants(e).map(p=>opt(p.id,p.name,l.person)).join(''),'required')+
  field('תאריך יציאה','out',l.out,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת יציאה (רשות)','outTime',l.outTime,'time')+
@@ -271,6 +312,8 @@ document.addEventListener('click',ev=>{
  const p=people().find(x=>x.id===ident);
  const s=stock().find(x=>x.id===ident);
  switch(action){
+  case 'copyEntryApprovals': if(e&&['admin','command','logistics'].includes(user().role))copyEntryApprovals(e,control);break;
+  case 'selectEntryText': {const text=$('entryApprovalText');if(text){text.focus();text.select();}break;}
   case 'loanNew': if(['admin','command','logistics'].includes(user().role))newEquipmentLoan();break;
   case 'loanView': {const loan=equipmentLoans.find(x=>x.id===ident);if(loan)showEquipmentLoan(loan);break;}
   case 'loanChange': {const [loanId,change]=ident.split('|');const loan=equipmentLoans.find(x=>x.id===loanId);if(loan&&canStock(loan.unit))changeEquipmentLoan(loan,change);break;}
