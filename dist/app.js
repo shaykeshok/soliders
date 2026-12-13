@@ -68,7 +68,7 @@ function roster() {
 }
 function rosterRows() {
  const list=people().filter(p=>(!filters.unit||p.unit===filters.unit)&&[p.name,p.number].join(' ').toLowerCase().includes(filters.search.trim().toLowerCase()));
- return list.length?table(['שם','מסגרת','מספר אישי','אזור','סטטוס בחיים','פעולות'],list.map(p=>[esc(p.name),pill(unitName(p.unit)),esc(p.number||'—'),esc(p.region||'—'),esc(p.lifeStatus||'לא הוגדר'),'<div class="actions">'+btn('כרטיס חייל','person',p.id)+(canManage(p.unit)?btn('מחיקה','personDelete',p.id,'danger'):'')+'</div>'])):empty('לא נמצאו חיילים');
+ return list.length?table(['שם','מסגרת','מספר אישי','אזור','סטטוס מילואים','פעולות'],list.map(p=>[esc(p.name),pill(unitName(p.unit)),esc(p.number||'—'),esc(p.region||'—'),esc(p.lifeStatus||'לא הוגדר'),'<div class="actions">'+btn('כרטיס חייל','person',p.id)+(canManage(p.unit)?btn('מחיקה','personDelete',p.id,'danger'):'')+'</div>'])):empty('לא נמצאו חיילים');
 }
 function calendar() {
  const year=month.getFullYear(), m=month.getMonth(), first=new Date(year,m,1), count=new Date(year,m+1,0).getDate();
@@ -97,8 +97,8 @@ function admin(){
 function userForm(u={role:'command'}){
  dialog('הרשאות משתמש','<form><div class="formgrid">'+field('שם','name',u.name,'text','required')+field('דוא״ל Google','email',u.email,'email','required '+(u.id?'readonly':''))+select('תפקיד','role',Object.entries(roles).map(([v,n])=>opt(v,n,u.role)).join(''))+select('מסגרת','unit',opt('','ללא מסגרת',u.unit)+unitOptions(u.unit))+select('כרטיס חייל משויך — לכל תפקיד','person',opt('','ללא שיוך',u.person)+state.people.map(p=>opt(p.id,p.name,u.person)).join(''))+'</div></form>',fd=>{const data=Object.fromEntries(fd);data.email=data.email.trim().toLowerCase();data.id=data.email;const old=state.users.find(x=>x.id===u.id);if(old)Object.assign(old,data);else state.users.push(data);return finish();});
 }
-const catalogLabels={licenses:'רישיונות נהיגה',courses:'קורסים',qualifications:'הסמכות נשק',lifeStatuses:'סטטוס בחיים'};
-function catalogs(){return head('רשימות מערכת','רישיונות, קורסים, הסמכות וסטטוס בחיים')+Object.entries(catalogLabels).map(([key,label])=>card(section(label)+btn('+ הוספת סוג','catalogNew',key)+table(['שם','פעולות'],state.catalogs.filter(c=>c.category===key).map(c=>[esc(c.name),btn('מחיקה','catalogDelete',c.id,'danger')])))).join('');}
+const catalogLabels={licenses:'רישיונות נהיגה',courses:'קורסים',qualifications:'הסמכות נשק',lifeStatuses:'סטטוס מילואים'};
+function catalogs(){return head('רשימות מערכת','רישיונות, קורסים, הסמכות וסטטוס מילואים')+Object.entries(catalogLabels).map(([key,label])=>card(section(label)+btn('+ הוספת סוג','catalogNew',key)+table(['שם','פעולות'],state.catalogs.filter(c=>c.category===key).map(c=>[esc(c.name),btn('מחיקה','catalogDelete',c.id,'danger')])))).join('');}
 function lifeStatusOptions(value=''){
  const names=state.catalogs.filter(c=>c.category==='lifeStatuses').map(c=>c.name);
  return opt('','לא הוגדר',value)+[...new Set([...names,...(value?[value]:[])])].map(name=>opt(name,name+(names.includes(name)?'':' (הוסר מהרשימה)'),value)).join('');
@@ -184,7 +184,7 @@ function personForm(p={unit:user().unit},own=false){
  const children=p.children??[];
  dialog(own?'הפרטים שלי':p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
  field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',own&&p.id?opt(p.unit,unitName(p.unit),p.unit):(own?opt('','בחירת מסגרת',p.unit):'')+unitOptions(p.unit,own?(uid=>user().role==='admin'||uid===user().unit):canManage),'required '+(own&&p.id?'disabled':''))+
- select('סטטוס בחיים','lifeStatus',lifeStatusOptions(p.lifeStatus))+field('תפקיד מרגמות','mortarRole',p.mortarRole,'text','maxlength="200"')+field('תפקיד ניוד','mobilityRole',p.mobilityRole,'text','maxlength="200"')+field('פק״ל','pakal',p.pakal,'text','maxlength="200"')+field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
+ select('סטטוס מילואים','lifeStatus',lifeStatusOptions(p.lifeStatus))+field('תפקיד מרגמות','mortarRole',p.mortarRole,'text','maxlength="200"')+field('תפקיד ניוד','mobilityRole',p.mobilityRole,'text','maxlength="200"')+field('פק״ל','pakal',p.pakal,'text','maxlength="200"')+field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
  field('סוג רכב','vehicleType',p.vehicleType,'text','maxlength="100"')+field('צבע רכב','vehicleColor',p.vehicleColor,'text','maxlength="50"')+field('מספר רכב','vehicleNumber',p.vehicleNumber,'text','maxlength="30"')+
  catalogField('licenses',p.licenses)+catalogField('qualifications',p.qualifications)+catalogField('courses',p.courses)+

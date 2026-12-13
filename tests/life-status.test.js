@@ -30,7 +30,7 @@ test('soldier card uses a single-choice status, retains missing and retired valu
  const dom=new JSDOM(readFileSync(new URL('../dist/index.html',import.meta.url),'utf8'),{url:'https://soliders.vercel.app/',runScripts:'outside-only'});const w=dom.window;w.structuredClone=structuredClone;w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
  try{vm.runInContext(readFileSync(new URL('../dist/app.js',import.meta.url),'utf8').replace(/loadSession\(\);\s*$/,'')+`\ncurrentUser={role:'admin'};state.catalogs=[{id:'active',name:'פעיל',category:'lifeStatuses'},{id:'abroad',name:'גר בחו"ל',category:'lifeStatuses'}];state.people=[{id:'one',name:'חייל',unit:'a',lifeStatus:'גר בחו"ל'}];personForm(state.people[0]);`,dom.getInternalVMContext());
   const select=w.document.querySelector('[name="lifeStatus"]');assert.equal(select.multiple,false);assert.equal(select.value,'גר בחו"ל');assert.equal(select.options.length,3);
-  assert.match(w.eval('rosterRows()'),/גר בחו&quot;ל/);assert.match(w.eval('catalogs()'),/סטטוס בחיים/);
+  assert.match(w.eval('rosterRows()'),/גר בחו&quot;ל/);assert.match(w.eval('catalogs()'),/סטטוס מילואים/);
   w.eval("personForm({id:'old',name:'חייל',unit:'a',lifeStatus:'סטטוס קודם'})");assert.equal(w.document.querySelector('[name="lifeStatus"]').value,'סטטוס קודם');assert.match(w.document.querySelector('[name="lifeStatus"]').textContent,/הוסר מהרשימה/);
   w.eval("personForm({unit:'a'})");assert.equal(w.document.querySelector('[name="lifeStatus"]').value,'');
  }finally{dom.window.close();}
