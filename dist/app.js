@@ -67,7 +67,7 @@ function roster() {
  card('<div class="toolbar"><input id="search" type="search" aria-label="חיפוש חיילים" placeholder="חיפוש לפי שם או מספר אישי" value="'+esc(filters.search)+'"><select id="unitFilter" aria-label="סינון לפי מסגרת">'+opt('','כל המסגרות',filters.unit)+unitOptions(filters.unit)+'</select></div><div id="rosterRows">'+rosterRows()+'</div>');
 }
 function rosterRows() {
- const list=people().filter(p=>(!filters.unit||p.unit===filters.unit)&&[p.name,p.number].join(' ').toLowerCase().includes(filters.search.trim().toLowerCase()));
+ const list=people().filter(p=>(!filters.unit||p.unit===filters.unit)&&[p.name,p.number].join(' ').toLowerCase().includes(filters.search.trim().toLowerCase())).sort((a,b)=>String(a.name||'').trim().localeCompare(String(b.name||'').trim(),'he',{sensitivity:'base',numeric:true}));
  return list.length?table(['שם','מסגרת','מספר אישי','אזור','סטטוס מילואים','פעולות'],list.map(p=>[esc(p.name),pill(unitName(p.unit)),esc(p.number||'—'),esc(p.region||'—'),esc(p.lifeStatus||'לא הוגדר'),'<div class="actions">'+btn('כרטיס חייל','person',p.id)+(canManage(p.unit)?btn('מחיקה','personDelete',p.id,'danger'):'')+'</div>'])):empty('לא נמצאו חיילים');
 }
 function calendar() {
