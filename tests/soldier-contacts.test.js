@@ -21,3 +21,11 @@ test('mismatched names roll back all changes and invalid IDs are rejected',async
   await assert.rejects(updateSoldierContacts(db,{unit:'givati-niud',rows:[{number:'1000001',name:'חייל בדיקה',identity:'000000001'}]}),e=>e.code==='CONTACTS_INVALID_IDENTITY');
  }finally{await db.close();}
 });
+
+test('spouse names and phones update separately from soldier phone, keep children and make family fields visible',async()=>{
+ const db=await setup();try{
+  await db.query("UPDATE app_records SET data=data||$1::jsonb WHERE id='one'",[JSON.stringify({marital:'רווק/ה',children:[{name:'ילד לדוגמה',age:'4'}]})]);
+  const result=await updateSoldierContacts(db,{unit:'givati-niud',rows:[{number:'1000001',name:'חייל בדיקה',partner:'בת זוג',partnerPhone:'0523000000'},{number:'1000002',name:'חייל נוסף',partner:'בת זוג נוספת',partnerPhone:'0535000000'}]});assert.equal(result.updated,2);assert.equal(result.partnerUpdated,2);assert.equal(result.partnerPhoneUpdated,2);assert.equal(result.phoneUpdated,0);assert.equal(result.identityUpdated,0);assert.equal(result.verified,2);
+  const data=(await db.query("SELECT data FROM app_records WHERE id='one'")).rows[0].data;assert.equal(data.partner,'בת זוג');assert.equal(data.partnerPhone,'0523000000');assert.equal(data.phone,'0500000000');assert.equal(data.marital,'נשוי/אה');assert.deepEqual(data.children,[{name:'ילד לדוגמה',age:'4'}]);assert.equal(data.vehicleNumber,'1234567');
+ }finally{await db.close();}
+});
