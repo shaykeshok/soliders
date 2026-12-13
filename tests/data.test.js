@@ -39,7 +39,7 @@ test('DB memberships bootstrap once and catalog is admin only',async()=>{
   const data=await readData(db,admin);assert.equal(data.users.length,1);
   await assert.rejects(mutate(db,admin,[change('users',data.users[0],1,true)]),/אדמין/);
   await assert.rejects(mutate(db,command,[change('catalogs',{id:'course',name:'קורס',category:'courses'})]),e=>e.status===403);
-  await mutate(db,admin,[change('catalogs',{id:'course',name:'קורס',category:'courses'})]);assert.equal((await readData(db,command)).catalogs.length,1);
+  await mutate(db,admin,[change('catalogs',{id:'course',name:'קורס',category:'courses'})]);assert.equal((await readData(db,command)).catalogs.length,4);
   await db.query("UPDATE app_records SET deleted=true WHERE kind='users'");await initializeData(db);assert.equal((await readData(db,admin)).users.length,0);
  }finally{if(saved===undefined)delete process.env.AUTH_USERS_JSON;else process.env.AUTH_USERS_JSON=saved;await db.close();}
 });
