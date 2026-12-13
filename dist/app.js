@@ -59,7 +59,7 @@ function dashboard() {
  const upcoming=events().filter(e=>e.end>=today).sort((a,b)=>a.start.localeCompare(b.start));
  const metric=(label,val,caption,key)=>'<div class="metric"><div>'+label+'<span class="icon">'+icon(key)+'</span></div><strong>'+val+'</strong><small>'+caption+'</small></div>';
  return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>הצוות שלך והפעילות הקרובה</h1><p>חיילי הצוות, האירועים והמשימות שבאחריותך.</p></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
- '<div class="metrics">'+metric('חיילים במסגרת',people().length,'חיילים בתצוגה הנוכחית','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('מלאי מתחת לסף',stock().filter(s=>s.qty<s.min).length,'פריטים בתצוגה הנוכחית','stock')+'</div>'+
+ '<div class="metrics">'+metric('חיילים במסגרת',people().length,'חיילים בתצוגה הנוכחית','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('השאלות פתוחות של הצוות',loansReady?equipmentLoans.filter(loan=>loan.status==='active'&&(user().role==='member'||canUnit(loan.unit))).length:'—',loansReady?'השאלות ציוד פעילות במסגרת שלך':loanLoadError?'לא ניתן לטעון את ההשאלות':'טוענים השאלות…','loans')+'</div>'+
  '<div class="cols">'+card(section('אירועים קרובים','calendar','ליומן האירועים')+(upcoming.slice(0,4).map(eventRow).join('')||empty('אין אירועים קרובים')))+card(section('חיילים לפי מסגרת','people','הצגת החיילים')+(units.filter(u=>canUnit(u.id)).map(u=>'<div class="row"><strong>'+u.name+'</strong>'+pill(people().filter(p=>p.unit===u.id).length+' בשיוך ישיר')+'</div>').join('')||empty('אין מסגרות בתצוגה')) )+'</div>';
 }
 function roster() {
@@ -341,7 +341,7 @@ document.addEventListener('click',ev=>{
  switch(action){
   case 'myProfile': myProfile();break;
   case 'myProfileNew': if(!user().person&&user().role!=='member')personForm({name:user().name,unit:user().unit},true);break;
-  case 'dataRefresh': if(!pendingSave){control.disabled=true;dataApi().then(data=>{applyData(data);render();}).catch(error=>{$('toast').textContent=error.message;control.disabled=false;});}break;
+  case 'dataRefresh': if(!pendingSave){control.disabled=true;dataApi().then(async data=>{applyData(data);await loadEquipmentLoans();render();}).catch(error=>{$('toast').textContent=error.message;control.disabled=false;});}break;
   case 'userNew': if(user().role==='admin')userForm();break;
   case 'userEdit': if(user().role==='admin')userForm(state.users.find(x=>x.id===ident));break;
   case 'userDelete': if(user().role==='admin')confirmDelete('להסיר הרשאת גישה?',()=>{state.users=state.users.filter(x=>x.id!==ident);});break;
@@ -379,8 +379,8 @@ document.addEventListener('input',ev=>{if(ev.target.id==='search'){filters.searc
 document.addEventListener('change',ev=>{
  if(ev.target.id==='unitFilter'){filters.unit=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
 });
-window.addEventListener('hashchange',()=>{render();if(location.hash==='#loans')loadEquipmentLoans().then(render);});
-window.addEventListener('focus',async()=>{if(!currentUser||pendingSave||$('modal').open)return;try{applyData(await dataApi());render();}catch{$('toast').textContent='הרענון נכשל. נסו לטעון מחדש.';}});
+window.addEventListener('hashchange',()=>{render();if(!location.hash||['#home','#loans'].includes(location.hash))loadEquipmentLoans().then(render);});
+window.addEventListener('focus',async()=>{if(!currentUser||pendingSave||$('modal').open)return;try{applyData(await dataApi());await loadEquipmentLoans();render();}catch{$('toast').textContent='הרענון נכשל. נסו לטעון מחדש.';}});
 
 function loginScreen(message, canSignIn=false) {
  currentUser=null;
@@ -414,7 +414,7 @@ async function loadSession() {
   try{await importLegacy();}catch(error){$('toast').textContent='הייבוא טרם הושלם. הנתונים בדפדפן נשמרו. '+error.message;}
   filters={search:'',unit:''};
   if (location.search) history.replaceState(null,'',location.pathname+location.hash);
-  if(location.hash==='#loans')await loadEquipmentLoans();
+  await loadEquipmentLoans();
   render();
  } catch { loginScreen('לא ניתן לבדוק כרגע את ההתחברות. נסו שוב.'); }
 }
