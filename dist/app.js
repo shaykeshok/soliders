@@ -184,7 +184,7 @@ function personForm(p={unit:user().unit},own=false){
  const children=p.children??[];
  dialog(own?'הפרטים שלי':p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
  field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',own&&p.id?opt(p.unit,unitName(p.unit),p.unit):(own?opt('','בחירת מסגרת',p.unit):'')+unitOptions(p.unit,own?(uid=>user().role==='admin'||uid===user().unit):canManage),'required '+(own&&p.id?'disabled':''))+
- select('סטטוס בחיים','lifeStatus',lifeStatusOptions(p.lifeStatus))+field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
+ select('סטטוס בחיים','lifeStatus',lifeStatusOptions(p.lifeStatus))+field('תפקיד מרגמות','mortarRole',p.mortarRole,'text','maxlength="200"')+field('תפקיד ניוד','mobilityRole',p.mobilityRole,'text','maxlength="200"')+field('פק״ל','pakal',p.pakal,'text','maxlength="200"')+field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
  field('סוג רכב','vehicleType',p.vehicleType,'text','maxlength="100"')+field('צבע רכב','vehicleColor',p.vehicleColor,'text','maxlength="50"')+field('מספר רכב','vehicleNumber',p.vehicleNumber,'text','maxlength="30"')+
  catalogField('licenses',p.licenses)+catalogField('qualifications',p.qualifications)+catalogField('courses',p.courses)+
