@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { updateSoldierContacts } from '../lib/soldier-contacts.js';
 import { importSoldiers } from '../lib/soldier-import.js';
 import { loanDatabase, initializeLoans } from '../lib/loan-store.js';
 import { initializeData } from '../lib/data-schema.js';
@@ -16,6 +17,10 @@ if (!process.env.DATABASE_URL) {
     const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:10000});
     try {
       await pool.query('SELECT revision FROM app_clock WHERE id=1');
+      if(process.env.VERCEL_ENV==='production'&&process.env.SOLDIER_CONTACT_UPDATE_JSON){
+        const result=await updateSoldierContacts(pool,JSON.parse(process.env.SOLDIER_CONTACT_UPDATE_JSON));
+        console.log('SOLDIER_CONTACTS_VERIFIED: '+JSON.stringify(result));
+      }
       if(process.env.VERCEL_ENV==='production'&&process.env.SOLDIER_IMPORT_JSON){
         const result=await importSoldiers(pool,JSON.parse(process.env.SOLDIER_IMPORT_JSON));
         console.log('SOLDIER_IMPORT_VERIFIED: '+JSON.stringify(result));
