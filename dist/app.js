@@ -95,7 +95,7 @@ function admin(){
  return head('ניהול הרשאות','משתמשים, תפקידים ומסגרות',btn('+ משתמש חדש','userNew','','primary'))+card(table(['שם','דוא״ל','תפקיד','מסגרת','פעולות'],state.users.map(u=>[esc(u.name),esc(u.email),pill(roles[u.role]),esc(unitName(u.unit)),btn('עריכה','userEdit',u.id)+btn('הסרה','userDelete',u.id,'danger')])));
 }
 function userForm(u={role:'command'}){
- dialog('הרשאות משתמש','<form><div class="formgrid">'+field('שם','name',u.name,'text','required')+field('דוא״ל Google','email',u.email,'email','required '+(u.id?'readonly':''))+select('תפקיד','role',Object.entries(roles).map(([v,n])=>opt(v,n,u.role)).join(''))+select('מסגרת','unit',opt('','ללא מסגרת',u.unit)+unitOptions(u.unit))+select('חייל משויך למשתמש בתפקיד חייל','person',opt('','ללא שיוך',u.person)+state.people.map(p=>opt(p.id,p.name,u.person)).join(''))+'</div></form>',fd=>{const data=Object.fromEntries(fd);data.email=data.email.trim().toLowerCase();data.id=data.email;const old=state.users.find(x=>x.id===u.id);if(old)Object.assign(old,data);else state.users.push(data);return finish();});
+ dialog('הרשאות משתמש','<form><div class="formgrid">'+field('שם','name',u.name,'text','required')+field('דוא״ל Google','email',u.email,'email','required '+(u.id?'readonly':''))+select('תפקיד','role',Object.entries(roles).map(([v,n])=>opt(v,n,u.role)).join(''))+select('מסגרת','unit',opt('','ללא מסגרת',u.unit)+unitOptions(u.unit))+select('כרטיס חייל משויך — לכל תפקיד','person',opt('','ללא שיוך',u.person)+state.people.map(p=>opt(p.id,p.name,u.person)).join(''))+'</div></form>',fd=>{const data=Object.fromEntries(fd);data.email=data.email.trim().toLowerCase();data.id=data.email;const old=state.users.find(x=>x.id===u.id);if(old)Object.assign(old,data);else state.users.push(data);return finish();});
 }
 const catalogLabels={licenses:'רישיונות נהיגה',courses:'קורסים',qualifications:'הסמכות נשק'};
 function catalogs(){return head('רשימות מערכת','סוגי רישיונות, קורסים והסמכות')+Object.entries(catalogLabels).map(([key,label])=>card(section(label)+btn('+ הוספת סוג','catalogNew',key)+table(['שם','פעולות'],state.catalogs.filter(c=>c.category===key).map(c=>[esc(c.name),btn('מחיקה','catalogDelete',c.id,'danger')])))).join('');}
@@ -109,7 +109,7 @@ function render(){
  const requested=location.hash.slice(1);
  const page=Object.hasOwn(pages,requested)&&permitted(requested)?requested:'home';
  $('nav').innerHTML=Object.keys(pages).filter(permitted).map(k=>'<a class="navlink '+(k===page?'active':'')+'" '+(k===page?'aria-current="page"':'')+' href="#'+k+'">'+icon(k)+pages[k]+'</a>').join('');
- $('account').innerHTML='<div><strong>'+esc(currentUser.name)+'</strong><div class="muted">'+esc(roles[currentUser.role])+' · '+esc(unitName(currentUser.unit))+'</div></div>'+btn('רענון נתונים','dataRefresh')+btn('התנתקות','signOut');
+ $('account').innerHTML='<div><strong>'+esc(currentUser.name)+'</strong><div class="muted">'+esc(roles[currentUser.role])+' · '+esc(unitName(currentUser.unit))+'</div></div>'+btn('הפרטים שלי','myProfile')+btn('רענון נתונים','dataRefresh')+btn('התנתקות','signOut');
  $('crumb').textContent='מסגרת / '+pages[page];
  $('view').innerHTML=renderers[page]();
 }
@@ -117,8 +117,8 @@ async function dataApi(body){
  const response=await fetch('/api/data',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
  const data=await response.json();if(!response.ok)throw new Error(data.error||'לא ניתן לשמור נתונים');return data;
 }
-function applyData(data){state=data;baseline=structuredClone(data);serverMembers=data.users;units.splice(0,units.length,...data.units);}
-async function save(message='השינויים נשמרו במסד הנתונים'){
+function applyData(data){if(currentUser&&Object.hasOwn(data,'selfPerson'))currentUser=Object.freeze({...currentUser,person:data.selfPerson||undefined});state=data;baseline=structuredClone(data);serverMembers=data.users;units.splice(0,units.length,...data.units);}
+async function save(message='השינויים נשמרו במסד הנתונים',options={}){
  if(pendingSave)throw new Error('ממתינים לסיום השמירה הקודמת');
  const changes=[];
  for(const kind of ['people','events','stock','users','catalogs']){
@@ -126,8 +126,8 @@ async function save(message='השינויים נשמרו במסד הנתונים
   for(const data of state[kind]||[]){const before=old.get(data.id);old.delete(data.id);if(JSON.stringify(before)!==JSON.stringify(data))changes.push({kind,data,version:before?._version});}
   for(const data of old.values())changes.push({kind,data,version:data._version,deleted:true});
  }
- const fingerprint=JSON.stringify(changes);
- const operation=lastSaveRequest?.fingerprint===fingerprint?lastSaveRequest.operation:{operationId:id(),changes};
+ const fingerprint=JSON.stringify({changes,options});
+ const operation=lastSaveRequest?.fingerprint===fingerprint?lastSaveRequest.operation:{operationId:id(),changes,...options};
  lastSaveRequest={fingerprint,operation};
  pendingSave=dataApi(operation);
  try{applyData(await pendingSave);lastSaveRequest=null;render();$('toast').textContent=message;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4000);}
@@ -167,13 +167,19 @@ function dialog(title,body,onsubmit,submitLabel='שמירה'){
  }
  if(!$('modal').open)$('modal').showModal();
 }
-async function finish(message){await save(message);$('modal').close();}
-function personForm(p={unit:user().unit}){
+async function finish(message,options){await save(message,options);$('modal').close();}
+function myProfile(){
+ const existing=state.people.find(p=>p.id===user().person);
+ if(existing){personForm(existing,true);return;}
+ if(user().role==='member'){dialog('הפרטים שלי','<p>יש לפנות למנהל המערכת לשיוך כרטיס החייל לחשבון שלך.</p>');return;}
+ dialog('הפרטים שלי','<p>שייך כרטיס קיים כדי להימנע מכפילות, או צור כרטיס חדש. לאחר השמירה ניתן לבחור אותך כמשתתף באירוע וכחותם על ציוד.</p><form>'+select('כרטיס החייל שלי','person',opt('','בחירת כרטיס קיים','')+people().map(p=>opt(p.id,p.name+' · '+unitName(p.unit),'')).join(''),'required')+'</form><div class="spaced">'+btn('יצירת כרטיס חדש עבורי','myProfileNew')+'</div>',async fd=>{applyData(await dataApi({operationId:id(),changes:[],selfLink:fd.get('person')}));render();personForm(state.people.find(p=>p.id===user().person),true);},'שיוך הכרטיס לחשבון שלי');
+}
+function personForm(p={unit:user().unit},own=false){
  const personId=p.id||id();
- const edit=canManage(p.unit)||(!p.id&&user().role==='admin');
+ const edit=own?['admin','command','logistics'].includes(user().role):canManage(p.unit)||(!p.id&&user().role==='admin');
  const children=p.children??[];
- dialog(p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
- field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',unitOptions(p.unit,canManage),'required')+
+ dialog(own?'הפרטים שלי':p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
+ field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',own&&p.id?opt(p.unit,unitName(p.unit),p.unit):(own?opt('','בחירת מסגרת',p.unit):'')+unitOptions(p.unit,own?(uid=>user().role==='admin'||uid===user().unit):canManage),'required '+(own&&p.id?'disabled':''))+
  field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
  field('סוג רכב','vehicleType',p.vehicleType,'text','maxlength="100"')+field('צבע רכב','vehicleColor',p.vehicleColor,'text','maxlength="50"')+field('מספר רכב','vehicleNumber',p.vehicleNumber,'text','maxlength="30"')+
@@ -184,7 +190,8 @@ function personForm(p={unit:user().unit}){
  '<div id="family" class="full formgrid" '+(p.marital==='נשוי/אה'?'':'hidden')+'>'+field('שם בן/בת זוג','partner',p.partner)+field('טלפון בן/בת זוג','partnerPhone',p.partnerPhone,'tel')+field('מספר ילדים','childCount',children.length,'number','min="0" max="30"')+'<div id="children" class="full formgrid"></div></div></fieldset></form>',
  edit?async(fd)=>{
   const data=Object.fromEntries(fd);
-  if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
+  if(own&&p.id)data.unit=p.unit;
+  if(!data.name.trim()||(!own&&!canManage(data.unit)))return 'יש להזין שם ולבחור מסגרת מורשית';
   if(!['','מיקרו תבור','M4'].includes(data.weaponType)||!['','ימין','שמאל'].includes(data.weaponSide))return 'יש לבחור סוג נשק וצד נשק מהרשימה';
   if(data.marital==='נשוי/אה'){
    data.children=Array.from({length:Number(data.childCount)},(_,i)=>({name:fd.get('childName'+i),age:fd.get('childAge'+i)}));
@@ -194,7 +201,7 @@ function personForm(p={unit:user().unit}){
   if(p.id){
    Object.assign(state.people.find(x=>x.id===p.id),data);
   }else state.people.push({...data,id:personId});
-  return finish();
+  return finish(own?'הפרטים שלך נשמרו ויהיו זמינים באירועים ובהשאלות':undefined,own?{selfProfile:true}:{});
  }:null);
  const form=$('dialog-content').querySelector('form');
  if(!edit){
@@ -219,7 +226,8 @@ function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]
   const data=Object.fromEntries(fd);
   const participants=fd.getAll('person');
   delete data.person;
-  if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
+  if(own&&p.id)data.unit=p.unit;
+  if(!data.name.trim()||(!own&&!canManage(data.unit)))return 'יש להזין שם ולבחור מסגרת מורשית';
   if(data.start>data.end)return 'תאריך הסיום חייב להיות שווה לתאריך ההתחלה או אחריו';
   if(e.leaves.some(l=>participants.includes(l.person)&&(l.out<data.start||l.back>data.end)))return 'יש לעדכן את היציאות החורגות מטווח האירוע לפני שינוי התאריכים';
   data.people=participants;
@@ -331,6 +339,8 @@ document.addEventListener('click',ev=>{
  const p=people().find(x=>x.id===ident);
  const s=stock().find(x=>x.id===ident);
  switch(action){
+  case 'myProfile': myProfile();break;
+  case 'myProfileNew': if(!user().person&&user().role!=='member')personForm({name:user().name,unit:user().unit},true);break;
   case 'dataRefresh': if(!pendingSave){control.disabled=true;dataApi().then(data=>{applyData(data);render();}).catch(error=>{$('toast').textContent=error.message;control.disabled=false;});}break;
   case 'userNew': if(user().role==='admin')userForm();break;
   case 'userEdit': if(user().role==='admin')userForm(state.users.find(x=>x.id===ident));break;
