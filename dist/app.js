@@ -105,7 +105,7 @@ function lifeStatusOptions(value=''){
 }
 function catalogField(category,value){
  const chosen=Array.isArray(value)?value:(value?[value]:[]);const names=[...new Set([...state.catalogs.filter(c=>c.category===category).map(c=>c.name),...chosen])];
- return '<fieldset class="catalog-group"><legend>'+catalogLabels[category]+'</legend><div class="catalog-options">'+names.map(name=>'<label class="catalog-option"><input type="checkbox" name="'+category+'" value="'+esc(name)+'" '+(chosen.includes(name)?'checked':'')+'><span>'+esc(name)+'</span></label>').join('')+(!names.length?'<span class="muted catalog-empty">אין סוגים מוגדרים. ניתן להוסיף במסך רשימות מערכת.</span>':'')+'</div></fieldset>';
+ return '<details class="catalog-group"><summary>'+catalogLabels[category]+'</summary><div class="catalog-options">'+names.map(name=>'<label class="catalog-option"><input type="checkbox" name="'+category+'" value="'+esc(name)+'" '+(chosen.includes(name)?'checked':'')+'><span>'+esc(name)+'</span></label>').join('')+(!names.length?'<span class="muted catalog-empty">אין סוגים מוגדרים. ניתן להוסיף במסך רשימות מערכת.</span>':'')+'</div></details>';
 }
 const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,catalogs,loans:loansScreen};
 function render(){
@@ -182,7 +182,7 @@ function personForm(p={unit:user().unit},own=false){
  const personId=p.id||id();
  const edit=own?['admin','command','logistics'].includes(user().role):canManage(p.unit)||(!p.id&&user().role==='admin');
  const children=p.children??[];
- dialog(own?'הפרטים שלי':p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset '+(edit?'':'disabled')+' class="formgrid" style="border:0;padding:0">'+
+ dialog(own?'הפרטים שלי':p.id?'כרטיס חייל':'הוספת חייל','<form><fieldset class="formgrid" style="border:0;padding:0">'+
  field('שם מלא','name',p.name,'text','required')+select('מסגרת','unit',own&&p.id?opt(p.unit,unitName(p.unit),p.unit):(own?opt('','בחירת מסגרת',p.unit):'')+unitOptions(p.unit,own?(uid=>user().role==='admin'||uid===user().unit):canManage),'required '+(own&&p.id?'disabled':''))+
  select('סטטוס מילואים','lifeStatus',lifeStatusOptions(p.lifeStatus))+field('תפקיד מרגמות','mortarRole',p.mortarRole,'text','maxlength="200"')+field('תפקיד ניוד','mobilityRole',p.mobilityRole,'text','maxlength="200"')+field('פק״ל','pakal',p.pakal,'text','maxlength="200"')+field('תעודת זהות','identity',p.identity)+field('מספר אישי','number',p.number)+select('מין','gender',['','זכר','נקבה','אחר'].map(v=>opt(v,v||'לבחירה',p.gender)).join(''))+
  field('כתובת','address',p.address)+select('אזור מגורים','region',['',...regions].map(v=>opt(v,v||'לבחירה',p.region)).join(''))+field('טלפון','phone',p.phone,'tel')+
@@ -219,6 +219,7 @@ function personForm(p={unit:user().unit},own=false){
  form.elements.marital.onchange=()=>{$('family').hidden=form.elements.marital.value!=='נשוי/אה';};
  form.elements.childCount.oninput=renderChildren;
  renderChildren();
+ if(!edit)form.querySelectorAll('input,select,textarea,button').forEach(control=>control.disabled=true);
 }
 function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]}){
  const eventId=e.id||id();

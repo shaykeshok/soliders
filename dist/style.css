@@ -8,7 +8,7 @@
 @media(max-width:680px){header{height:auto;min-height:53px;flex-wrap:wrap;gap:6px;padding-block:8px}.session{flex-wrap:wrap;gap:6px}.session .btn{font-size:12px;padding:6px 9px}}
 
 .catalog-group{grid-column:1/-1;min-inline-size:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
-.catalog-group legend{padding:0 6px;font-size:14px;font-weight:700;color:var(--ink)}
+
 .catalog-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .formgrid .catalog-option{display:flex;align-items:center;gap:10px;min-height:44px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--white);font-weight:500;line-height:1.4;text-align:start;cursor:pointer}
 .catalog-option input[type=checkbox]{flex:0 0 20px;inline-size:20px;block-size:20px;min-inline-size:20px;margin:0;padding:0;align-self:center}
@@ -19,3 +19,10 @@
 .catalog-option:has(input:disabled){cursor:default}
 .catalog-empty{grid-column:1/-1;padding:6px;font-size:13px}
 @media(max-width:480px){.catalog-options{grid-template-columns:minmax(0,1fr)}}
+
+.catalog-group summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;list-style:none;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.catalog-group summary::-webkit-details-marker{display:none}
+.catalog-group summary::after{content:'';width:8px;height:8px;flex:none;margin-inline:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.catalog-group[open] summary{margin-bottom:10px}
+.catalog-group[open] summary::after{transform:rotate(225deg)}
+.catalog-group summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
