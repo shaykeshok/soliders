@@ -1,10 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node scripts/initialize-loans.mjs",
+  "buildCommand": "node scripts/prepare-assets.mjs && node scripts/initialize-loans.mjs",
   "installCommand": "npm ci",
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/api/auth/:authAction/:authProvider?", "destination": "/api/auth-handler?authAction=:authAction&authProvider=:authProvider" }
   ]
 }
+
