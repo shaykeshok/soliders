@@ -228,10 +228,10 @@ function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]
  field('תאריך התחלה','start',e.start,'date','required')+field('תאריך סיום','end',e.end,'date','required')+
  '<div class="full"><h2>משתתפים</h2><div id="checkPeople" class="checks"></div></div></div></form>',fd=>{
   const data=Object.fromEntries(fd);
-  const participants=fd.getAll('person');
+  const retainedInactive=e.people.filter(pid=>people().some(p=>p.id===pid&&String(p.lifeStatus||'').trim()!=='פעיל'&&scope(data.unit,p.unit)));
+  const participants=[...new Set([...fd.getAll('person'),...retainedInactive])];
   delete data.person;
-  if(own&&p.id)data.unit=p.unit;
-  if(!data.name.trim()||(!own&&!canManage(data.unit)))return 'יש להזין שם ולבחור מסגרת מורשית';
+  if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
   if(data.start>data.end)return 'תאריך הסיום חייב להיות שווה לתאריך ההתחלה או אחריו';
   if(e.leaves.some(l=>participants.includes(l.person)&&(l.out<data.start||l.back>data.end)))return 'יש לעדכן את היציאות החורגות מטווח האירוע לפני שינוי התאריכים';
   data.people=participants;
@@ -243,8 +243,10 @@ function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]
  const form=$('dialog-content').querySelector('form');
  const chosen=new Set(e.people);
  const checks=()=>{
-  const list=people().filter(p=>scope(form.elements.unit.value,p.unit));
-  $('checkPeople').innerHTML=list.map(p=>'<label><input type="checkbox" name="person" value="'+esc(p.id)+'" '+(chosen.has(p.id)?'checked':'')+'>'+esc(p.name)+'</label>').join('')||empty('אין חיילים במסגרת זו');
+  const list=people().filter(p=>scope(form.elements.unit.value,p.unit)&&String(p.lifeStatus||'').trim()==='פעיל').sort((a,b)=>String(a.name||'').trim().localeCompare(String(b.name||'').trim(),'he',{sensitivity:'base',numeric:true}));
+  const retained=e.people.filter(pid=>people().some(p=>p.id===pid&&String(p.lifeStatus||'').trim()!=='פעיל'&&scope(form.elements.unit.value,p.unit)));
+  $('checkPeople').innerHTML=list.map(p=>'<label><input type="checkbox" name="person" value="'+esc(p.id)+'" '+(chosen.has(p.id)?'checked':'')+'>'+esc(p.name)+'</label>').join('')||empty('אין חיילים פעילים במסגרת זו');
+  if(retained.length)$('checkPeople').insertAdjacentHTML('beforeend','<p class="notice full">באירוע רשומים '+retained.length+' משתתפים שאינם פעילים כעת. הרישום הקיים שלהם נשמר.</p>');
  };
  form.elements.unit.onchange=checks;
  $('checkPeople').onchange=ev=>{const input=ev.target;if(input.checked)chosen.add(input.value);else chosen.delete(input.value);};

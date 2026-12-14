@@ -12,7 +12,7 @@ const mutate=(db,user,changes,extra={})=>mutateData(db,user,{changes,operationId
 test('shared DB persistence, scope, concurrency, atomic rollback, roster and immutable import',async()=>{
  const db=new PGlite();await initializeLoans(db);await initializeData(db);
  try{
-  let result=await mutate(db,admin,[change('people',{id:'one',name:'אחד',unit:'a',identity:'123'}),change('people',{id:'two',name:'שניים',unit:'b'}),change('stock',{id:'s',name:'ציוד',unit:'a',qty:2,min:1})]);
+  let result=await mutate(db,admin,[change('people',{id:'one',name:'אחד',unit:'a',identity:'123',lifeStatus:'פעיל'}),change('people',{id:'two',name:'שניים',unit:'b',lifeStatus:'פעיל'}),change('stock',{id:'s',name:'ציוד',unit:'a',qty:2,min:1})]);
   assert.equal(result.people.length,2);assert.equal((await readData(db,command)).people.length,1);
   const p=result.people.find(p=>p.id==='one');
   result=await mutate(db,command,[change('people',{...p,name:'עודכן'},p._version)]);

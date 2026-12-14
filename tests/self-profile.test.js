@@ -21,7 +21,7 @@ test('admin personal card is saved, linked without changing privileges, included
  try{
   vm.runInContext(source+'\ncurrentUser='+JSON.stringify(admin)+';',dom.getInternalVMContext());w.__data=await readData(db,admin);w.eval('applyData(__data);render()');
   w.document.querySelector('[data-action="myProfile"]').click();w.document.querySelector('[data-action="myProfileNew"]').click();
-  const form=w.document.querySelector('dialog form');form.elements.name.value='שייקה שוק';form.elements.unit.value='a';form.elements.phone.value='0501234567';form.elements.identity.value='123456789';form.elements.number.value='12345';form.elements.vehicleType.value='רכב';form.elements.vehicleColor.value='לבן';form.elements.vehicleNumber.value='123-45-678';
+  const form=w.document.querySelector('dialog form');form.elements.name.value='שייקה שוק';form.elements.unit.value='a';form.elements.lifeStatus.value='פעיל';form.elements.phone.value='0501234567';form.elements.identity.value='123456789';form.elements.number.value='12345';form.elements.vehicleType.value='רכב';form.elements.vehicleColor.value='לבן';form.elements.vehicleNumber.value='123-45-678';
   form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
   for(let i=0;i<100&&w.document.querySelector('dialog').open;i++)await new Promise(r=>setTimeout(r,10));
   assert.equal(w.document.querySelector('dialog').open,false);
