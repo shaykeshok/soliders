@@ -13,5 +13,5 @@ export default async function handler(req,res,dependencies={}){
   if(!req.headers['content-type']?.startsWith('application/json'))return res.status(415).json({error:'נדרשת בקשת JSON'});
   const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
   return res.status(200).json(await mutateData(db,session.user,body));
- }catch(error){if(error.code==='23505')return res.status(409).json({error:'השם הזה כבר קיים ברשימה'});console.error('Application data request failed',error.code||error.status||'unavailable');return res.status(error instanceof DataError?error.status:503).json({error:error instanceof DataError?error.message:'לא ניתן לשמור או לטעון נתונים. נסו שוב.'});}
+ }catch(error){if(error.taskWarnings)return res.status(409).json({error:error.message,code:'TASK_CONFLICT_CONFIRMATION',warnings:error.taskWarnings});if(error.code==='23505')return res.status(409).json({error:'השם הזה כבר קיים ברשימה'});console.error('Application data request failed',error.code||error.status||'unavailable');return res.status(error instanceof DataError?error.status:503).json({error:error instanceof DataError?error.message:'לא ניתן לשמור או לטעון נתונים. נסו שוב.'});}
 }

@@ -123,9 +123,15 @@ function render(){
  $('crumb').textContent='מסגרת / '+pages[page];
  $('view').innerHTML=renderers[page]();
 }
-async function dataApi(body){
+async function dataApi(body,confirmed=false){
  const response=await fetch('/api/data',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
- const data=await response.json();if(!response.ok)throw new Error(data.error||'לא ניתן לשמור נתונים');return data;
+ const data=await response.json();
+ if(!response.ok&&data.code==='TASK_CONFLICT_CONFIRMATION'&&body&&!confirmed){
+  const message=(data.warnings||[]).slice(0,12).join('\n')+((data.warnings||[]).length>12?'\nועוד חפיפות נוספות':'')+'\n\nלשמור בכל זאת את השיבוצים?';
+  if(window.confirm(message))return dataApi({...body,confirmTaskWarnings:true},true);
+  throw new Error('השינויים לא נשמרו. יש להתאים את השיבוץ או את היציאות.');
+ }
+ if(!response.ok)throw new Error(data.error||'לא ניתן לשמור נתונים');return data;
 }
 function applyData(data){if(currentUser&&Object.hasOwn(data,'selfPerson'))currentUser=Object.freeze({...currentUser,person:data.selfPerson||undefined});state=data;baseline=structuredClone(data);serverMembers=data.users;units.splice(0,units.length,...data.units);}
 async function save(message='השינויים נשמרו במסד הנתונים',options={}){
@@ -241,6 +247,7 @@ function eventForm(e={unit:user().unit,start:today,end:today,people:[],leaves:[]
   if(!data.name.trim()||!canManage(data.unit))return 'יש להזין שם ולבחור מסגרת מורשית';
   if(data.start>data.end)return 'תאריך הסיום חייב להיות שווה לתאריך ההתחלה או אחריו';
   if(e.leaves.some(l=>participants.includes(l.person)&&(l.out<data.start||l.back>data.end)))return 'יש לעדכן את היציאות החורגות מטווח האירוע לפני שינוי התאריכים';
+  if((e.taskShifts||[]).some(shift=>shift.people.some(pid=>!participants.includes(pid))))return 'יש להסיר או להחליף את החייל בשיבוצי המשימות לפני הסרתו מהאירוע';
   data.people=participants;
   data.leaves=e.leaves.filter(l=>participants.includes(l.person));
   if(e.id)Object.assign(state.events.find(x=>x.id===e.id),data);else state.events.push({...data,id:eventId});
@@ -266,7 +273,7 @@ function showEvent(e){
  '<div class="spaced"><div class="sectionhead"><h2>משתתפים</h2>'+(['admin','command','logistics'].includes(user().role)&&participants.length?btn('העתקת אישורי כניסה','copyEntryApprovals',e.id):'')+'</div>'+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
  '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div>'+
  (leaves.length?table(['חייל','יציאה','חזרה',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
- (editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
+ taskSection(e)+(editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
 }
 
 function entryApprovalText(event) {
@@ -655,5 +662,122 @@ function changeEquipmentLoan(loan,action) {
 
 document.addEventListener('input',event=>{if(event.target.id==='loanSearch')$('loanRows').innerHTML=loanRows();});
 document.addEventListener('change',event=>{if(event.target.id==='loanStatus')$('loanRows').innerHTML=loanRows();});
+
+const taskFilters=new Map();
+const taskEvent=eid=>state.events.find(e=>e.id===eid);
+const taskNames=(e,taskId)=>(e.tasks||[]).find(t=>t.id===taskId)?.name||'משימה';
+function taskSection(e){
+ const tasks=e.tasks||[],shifts=e.taskShifts||[];
+ return '<section class="spaced"><div class="sectionhead"><h2>משימות ושיבוץ</h2>'+((canManage(e.unit)||tasks.length)?btn('משימות ושיבוץ','taskBoard',e.id):'')+'</div><p>'+ (tasks.length?tasks.filter(t=>!t.archived).length+' משימות פעילות, '+shifts.length+' משמרות רשומות':'לא הוגדרו משימות באירוע זה')+'</p></section>';
+}
+function taskViewFilter(e){
+ if(!taskFilters.has(e.id))taskFilters.set(e.id,{date:today>=e.start&&today<=e.end?today:e.start,taskId:'',shiftId:'',mode:'day'});
+ const view=taskFilters.get(e.id);if(view.date<e.start||view.date>e.end)view.date=e.start;
+ if(!(e.tasks||[]).some(t=>t.id===view.taskId))view.taskId='';return view;
+}
+function taskBoard(e){
+ const view=taskViewFilter(e),manage=canManage(e.unit),tasks=e.tasks||[];
+ const shifts=EventTasks.forDay(e,view.date,view.taskId);
+ if(!shifts.some(s=>s.id===view.shiftId))view.shiftId='';
+ const selectedShifts=shifts.filter(s=>!view.shiftId||s.id===view.shiftId);
+ const list=view.mode==='task'?(e.taskShifts||[]).filter(s=>!view.taskId||s.taskId===view.taskId).sort((a,b)=>EventTasks.interval(a)[0]-EventTasks.interval(b)[0]):selectedShifts;
+ const names=shift=>visibleParticipants(e).filter(p=>shift.people.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name,'he'));
+ let roster='';if(selectedShifts.length)roster=EventTasks.rosterText(e,view.date,view.taskId,view.shiftId,visibleParticipants(e));
+ const cards=list.map(shift=>'<article class="task-shift"><div class="sectionhead"><div><h3>'+esc(taskNames(e,shift.taskId))+'</h3><p>'+esc(EventTasks.timeLabel(shift))+(view.mode==='task'||shift.date!==view.date?' · התחלה '+format(shift.date,{day:'numeric',month:'short',year:'numeric'}):'')+'</p></div>'+pill(names(shift).length+' משתתפים')+'</div><div class="task-assignees">'+(names(shift).map(p=>pill(p.name)).join(' ')||'<span class="muted">טרם שובצו משתתפים</span>')+'</div>'+(shift.note?'<p class="spaced">'+esc(shift.note)+'</p>':'')+(manage?'<div class="actions spaced">'+btn('עריכת שיבוץ','taskShiftEdit',e.id+'|'+shift.id)+btn('מחיקת שיבוץ','taskShiftDelete',e.id+'|'+shift.id,'danger')+'</div>':'')+'</article>').join('');
+ const catalog=tasks.map(task=>'<div class="row"><strong>'+esc(task.name)+(task.archived?' <span class="muted">(בארכיון)</span>':'')+'</strong>'+(manage?'<div class="actions">'+btn('עריכה','taskEdit',e.id+'|'+task.id)+btn(task.archived?'החזרה לשימוש':'העברה לארכיון','taskArchive',e.id+'|'+task.id)+'</div>':'')+'</div>').join('');
+ dialog('משימות ושיבוץ — '+e.name,'<div class="actions">'+btn('חזרה לאירוע','taskBack',e.id)+(manage?btn('+ משימה חדשה','taskNew',e.id)+btn('+ שיבוץ חדש','taskShiftNew',e.id,'primary')+btn('היסטוריית שינויים','taskHistory',e.id):'')+'</div><details class="spaced task-catalog"><summary>משימות האירוע ('+tasks.length+')</summary>'+(catalog||empty('טרם הוגדרו משימות'))+'</details><div class="task-toolbar spaced" data-event="'+esc(e.id)+'">'+select('תצוגה','taskViewMode',opt('day','יום נבחר',view.mode)+opt('task','כל התאריכים למשימה',view.mode),'id="taskBoardMode"')+field('יום להצגה ולהעתקה','taskDay',view.date,'date','id="taskBoardDate" min="'+e.start+'" max="'+e.end+'"')+select('משימה','taskFilter',opt('','כל המשימות',view.taskId)+tasks.map(t=>opt(t.id,t.name+(t.archived?' (בארכיון)':''),view.taskId)).join(''),'id="taskBoardTask"')+select('משמרת','shiftFilter',opt('','כל המשמרות',view.shiftId)+shifts.map(s=>opt(s.id,taskNames(e,s.taskId)+' — '+EventTasks.timeLabel(s)+(s.date!==view.date?' (התחלה ביום קודם)':''),view.shiftId)).join(''),'id="taskBoardShift"')+'</div><h3 class="spaced">'+(view.mode==='task'?'כל השיבוצים למשימה':'שיבוצים ביום הנבחר')+'</h3>'+ (cards||empty('אין שיבוצים בבחירה הזו'))+(roster?'<section class="task-roster spaced"><div class="sectionhead"><h2>שבצ״ק</h2>'+(['admin','command','logistics'].includes(user().role)?btn('העתקת שבצ״ק','taskCopy',e.id,'primary'):'')+'</div><pre>'+esc(roster)+'</pre></section>':''));
+}
+async function persistTaskChange(eid,change){
+ const event=taskEvent(eid);if(!event||!canManage(event.unit))throw new Error('אין הרשאה לשינוי משימות באירוע');
+ change(event);await save('השיבוצים נשמרו');taskBoard(taskEvent(eid));
+}
+function taskForm(e,task={}){
+ const taskId=task.id||id();
+ dialog(task.id?'עריכת משימה':'משימה חדשה באירוע','<form>'+field('שם המשימה','taskName',task.name||'','text','required maxlength="150"')+'<p class="notice">המשימה שייכת לאירוע הזה. את הימים, השעות והמשתתפים מגדירים בשיבוץ.</p></form>',async fd=>{
+  const name=String(fd.get('taskName')||'').trim();if(!name)return 'יש להזין שם משימה';
+  await persistTaskChange(e.id,current=>{const tasks=current.tasks||(current.tasks=[]);const existing=tasks.find(t=>t.id===taskId);if(existing)existing.name=name;else tasks.push({id:taskId,name,archived:false});});
+ });
+}
+function archiveTask(e,task){
+ dialog(task.archived?'החזרת משימה לשימוש':'העברת משימה לארכיון','<form><p>'+esc(task.name)+'</p><p class="notice">השיבוצים הקיימים נשמרים. משימה בארכיון לא תהיה זמינה לשיבוצים חדשים.</p></form>',()=>persistTaskChange(e.id,current=>{const target=current.tasks.find(t=>t.id===task.id);target.archived=!task.archived;}),'אישור');
+}
+function taskShiftForm(e,shift){
+ const fresh=!shift,seriesId=shift?.seriesId||id();const idsByDate=new Map();
+ const base=shift||{date:taskViewFilter(e).date,taskId:taskViewFilter(e).taskId||e.tasks?.find(t=>!t.archived)?.id,allDay:true,startTime:'08:00',endTime:'16:00',nextDay:false,people:[],note:''};
+ const group=(e.taskShifts||[]).filter(s=>s.seriesId===seriesId).sort((a,b)=>a.date.localeCompare(b.date));
+ const available=(e.tasks||[]).filter(t=>!t.archived||t.id===base.taskId);if(!available.length){taskForm(e);return;}
+ const chosen=new Set(base.people);
+ dialog(fresh?'שיבוץ חדש':'עריכת שיבוץ','<form><div class="formgrid">'+select('משימה','taskId',available.map(t=>opt(t.id,t.name,base.taskId)).join(''),'required')+(!fresh?select('היקף השינוי','editScope',opt('day','היום הזה בלבד','day')+opt('series','כל טווח השיבוץ','day')):'')+field('מתאריך','from',base.date,'date','required min="'+e.start+'" max="'+e.end+'"')+field('עד תאריך (כולל)','to',base.date,'date','required min="'+e.start+'" max="'+e.end+'"')+select('סוג שיבוץ','mode',opt('day','יום מלא',base.allDay?'day':'hours')+opt('hours','לפי שעות',base.allDay?'day':'hours'))+'<div id="taskHours" class="full formgrid">'+field('שעת התחלה','startTime',base.startTime||'08:00','time','required')+field('שעת סיום','endTime',base.endTime||'16:00','time','required')+'<label class="task-inline full"><input type="checkbox" name="nextDay" '+(base.nextDay?'checked':'')+'> מסתיים ביום הבא</label></div><p class="notice full">טווח תאריכים יוצר משמרת נפרדת בכל יום. שינוי בכל הטווח יחליף גם שינויים נקודתיים וייצור מחדש את הימים בטווח. חפיפות מול שיבוצים ויציאות יוצגו לאישור לפני השמירה.</p><div class="full"><h2>משתתפים מתוך האירוע</h2><input id="taskPersonSearch" type="search" placeholder="חיפוש משתתף" aria-label="חיפוש משתתף למשימה"><div id="taskPersonChoices" class="catalog-options spaced"></div></div><label class="full">הערה<textarea name="note" maxlength="2000" rows="2">'+esc(base.note||'')+'</textarea></label></div></form>',async fd=>{
+  const from=String(fd.get('from')),to=String(fd.get('to'));const allDay=fd.get('mode')==='day';
+  let dates;try{dates=EventTasks.datesBetween(from,to);}catch(error){return error.message;}
+  if(from<e.start||to>e.end)return 'יש לבחור טווח בתוך האירוע';
+  if(!fresh&&fd.get('editScope')!=='series'&&from!==to)return 'בעריכת יום יחיד יש לבחור אותו תאריך התחלה וסיום, או לבחור שינוי בכל טווח השיבוץ';
+  const selected=[...chosen];const targetTask=String(fd.get('taskId'));
+  const oldGroup=(fd.get('editScope')==='series'?group:shift?[shift]:[]);
+  const records=dates.map(date=>{
+   const old=oldGroup.find(s=>s.date===date);if(!idsByDate.has(date))idsByDate.set(date,old?.id||id());
+   return {id:idsByDate.get(date),seriesId,taskId:targetTask,date,allDay,startTime:allDay?'':String(fd.get('startTime')),endTime:allDay?'':String(fd.get('endTime')),nextDay:allDay?false:fd.get('nextDay')==='on',people:selected,note:String(fd.get('note')||'')};
+  });
+  const removed=new Set(oldGroup.map(s=>s.id));
+  const draft={...taskEvent(e.id),taskShifts:[...(taskEvent(e.id).taskShifts||[]).filter(s=>!removed.has(s.id)),...records]};
+  try{EventTasks.validate(draft,people(),taskEvent(e.id));}catch(error){return error.message;}
+  await persistTaskChange(e.id,current=>{current.taskShifts=draft.taskShifts;});
+ });
+ const form=$('dialog-content').querySelector('form');
+ const toggleHours=()=>{const dayMode=form.elements.mode.value==='day';$('taskHours').hidden=dayMode;for(const input of $('taskHours').querySelectorAll('input'))input.disabled=dayMode;};form.elements.mode.onchange=toggleHours;toggleHours();
+ if(form.elements.editScope)form.elements.editScope.onchange=()=>{const whole=form.elements.editScope.value==='series';form.elements.from.value=whole?group[0].date:shift.date;form.elements.to.value=whole?group.at(-1).date:shift.date;};
+ const draw=()=>{
+  const query=$('taskPersonSearch').value.trim().toLocaleLowerCase();
+  const list=visibleParticipants(e).filter(p=>reserveStatus(p)==='פעיל'||base.people.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name,'he')).filter(p=>p.name.toLocaleLowerCase().includes(query));
+  $('taskPersonChoices').innerHTML=list.map(p=>'<label class="catalog-option"><input type="checkbox" name="taskPerson" value="'+esc(p.id)+'" '+(chosen.has(p.id)?'checked':'')+'><span>'+esc(p.name)+(reserveStatus(p)!=='פעיל'?' (אינו פעיל)':'')+'</span></label>').join('')||empty('אין משתתפים מתאימים באירוע');
+ };
+ $('taskPersonSearch').oninput=draw;$('taskPersonChoices').onchange=ev=>{if(ev.target.checked)chosen.add(ev.target.value);else chosen.delete(ev.target.value);};draw();
+}
+function deleteTaskShift(e,shift){
+ const group=(e.taskShifts||[]).filter(s=>s.seriesId===shift.seriesId);
+ dialog('מחיקת שיבוץ','<form><p>'+esc(taskNames(e,shift.taskId))+' — '+format(shift.date)+'</p>'+ (group.length>1?select('היקף המחיקה','scope',opt('day','היום הזה בלבד','day')+opt('series','כל טווח השיבוץ','day')):'')+'<p class="notice">התיעוד הקודם יישמר בהיסטוריית השינויים.</p></form>',fd=>persistTaskChange(e.id,current=>{current.taskShifts=current.taskShifts.filter(s=>fd.get('scope')==='series'?s.seriesId!==shift.seriesId:s.id!==shift.id);}),'מחיקת שיבוץ');
+}
+async function copyTaskRoster(e,button){
+ const view=taskViewFilter(e);const text=EventTasks.rosterText(e,view.date,view.taskId,view.shiftId,visibleParticipants(e));button.disabled=true;
+ try{await navigator.clipboard.writeText(text);$('toast').textContent='השבצ״ק הועתק';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4000);}
+ catch{dialog('שבצ״ק להעתקה','<p>אפשר לסמן ולהעתיק את הטקסט ידנית.</p><textarea id="taskRosterText" aria-label="שבצ״ק להעתקה" dir="rtl" rows="16" readonly style="width:100%">'+esc(text)+'</textarea><div class="formfoot">'+btn('סימון הטקסט','taskSelectText',e.id)+btn('חזרה לשיבוצים','taskBoard',e.id)+'</div>');$('taskRosterText').focus();$('taskRosterText').select();}
+ finally{button.disabled=false;}
+}
+async function taskHistory(e){
+ try{
+  const response=await fetch('/api/task-history?event='+encodeURIComponent(e.id),{cache:'no-store',credentials:'same-origin'});const data=await response.json();if(!response.ok)throw new Error(data.error);
+  const snapshot=state=>{const roster=state.roster||[];return '<p>משימות: '+esc((state.tasks||[]).map(t=>t.name+(t.archived?' (בארכיון)':'')).join(', ')||'לא הוגדרו')+'</p><ul>'+((state.taskShifts||[]).map(s=>'<li>'+esc((state.tasks||[]).find(t=>t.id===s.taskId)?.name||'משימה')+' — '+esc(s.date)+' — '+esc(EventTasks.timeLabel(s))+': '+esc(s.people.map(id=>roster.find(p=>p.id===id)?.name||'חייל שהוסר').join(', ')||'ללא משתתפים')+'</li>').join('')||'<li>ללא שיבוצים</li>')+'</ul>';};
+  dialog('היסטוריית שיבוצים — '+e.name,btn('חזרה לשיבוצים','taskBoard',e.id)+(data.history.length?data.history.map(entry=>'<details class="task-audit spaced"><summary>'+esc(loanDate(entry.at))+' — '+esc(entry.actor.name||entry.actor.email)+'</summary><h3>לפני</h3>'+snapshot(entry.before_data)+'<h3>אחרי</h3>'+snapshot(entry.after_data)+'</details>').join(''):empty('אין עדיין שינויים מתועדים'))+'<p class="spaced muted">מוצגים עד 100 השינויים האחרונים.</p>');
+ }catch(error){$('toast').textContent=error.message;}
+}
+document.addEventListener('click',async ev=>{
+ const button=ev.target.closest('[data-action]');if(!button||!currentUser||!button.dataset.action.startsWith('task'))return;
+ const action=button.dataset.action;const [eid,target]=String(button.dataset.id||'').split('|');const e=events().find(e=>e.id===eid);if(!e)return;
+ try{
+  if(action==='taskBack')showEvent(e);
+  else if(action==='taskBoard')taskBoard(e);
+  else if(action==='taskCopy'&&['admin','command','logistics'].includes(user().role))await copyTaskRoster(e,button);
+  else if(action==='taskSelectText'){$('taskRosterText')?.focus();$('taskRosterText')?.select();}
+  else if(canManage(e.unit)){
+   if(action==='taskNew')taskForm(e);
+   else if(action==='taskHistory')await taskHistory(e);
+   else if(action==='taskShiftNew')taskShiftForm(e);
+   else if(action==='taskEdit'){const task=e.tasks?.find(t=>t.id===target);if(task)taskForm(e,task);}
+   else if(action==='taskArchive'){const task=e.tasks?.find(t=>t.id===target);if(task)archiveTask(e,task);}
+   else if(action==='taskShiftEdit'){const shift=e.taskShifts?.find(s=>s.id===target);if(shift)taskShiftForm(e,shift);}
+   else if(action==='taskShiftDelete'){const shift=e.taskShifts?.find(s=>s.id===target);if(shift)deleteTaskShift(e,shift);}
+  }
+ }catch(error){$('toast').textContent=error.message;}
+});
+document.addEventListener('change',ev=>{
+ if(!['taskBoardDate','taskBoardTask','taskBoardShift','taskBoardMode'].includes(ev.target.id))return;
+ const toolbar=ev.target.closest('[data-event]');const e=events().find(e=>e.id===toolbar?.dataset.event);if(!e)return;
+ const view=taskViewFilter(e);
+ if(ev.target.id==='taskBoardMode'){view.mode=ev.target.value;view.shiftId='';if(view.mode==='task'&&!view.taskId)view.taskId=e.tasks?.[0]?.id||'';}
+ if(ev.target.id==='taskBoardDate'){if(!EventTasks.validDate(ev.target.value)||ev.target.value<e.start||ev.target.value>e.end){$('toast').textContent='יש לבחור יום בתוך האירוע';return;}view.date=ev.target.value;view.shiftId='';}
+ if(ev.target.id==='taskBoardTask'){view.taskId=ev.target.value;view.shiftId='';}
+ if(ev.target.id==='taskBoardShift')view.shiftId=ev.target.value;
+ taskBoard(e);
+});
 
 loadSession();
