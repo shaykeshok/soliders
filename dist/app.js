@@ -105,7 +105,7 @@ function lifeStatusOptions(value=''){
 }
 function catalogField(category,value){
  const chosen=Array.isArray(value)?value:(value?[value]:[]);const names=[...new Set([...state.catalogs.filter(c=>c.category===category).map(c=>c.name),...chosen])];
- return '<fieldset><legend>'+catalogLabels[category]+'</legend>'+names.map(name=>'<label><input type="checkbox" name="'+category+'" value="'+esc(name)+'" '+(chosen.includes(name)?'checked':'')+'>'+esc(name)+'</label>').join('')+(!names.length?'<span class="muted">אין סוגים מוגדרים. ניתן להוסיף במסך רשימות מערכת.</span>':'')+'</fieldset>';
+ return '<fieldset class="catalog-group"><legend>'+catalogLabels[category]+'</legend><div class="catalog-options">'+names.map(name=>'<label class="catalog-option"><input type="checkbox" name="'+category+'" value="'+esc(name)+'" '+(chosen.includes(name)?'checked':'')+'><span>'+esc(name)+'</span></label>').join('')+(!names.length?'<span class="muted catalog-empty">אין סוגים מוגדרים. ניתן להוסיף במסך רשימות מערכת.</span>':'')+'</div></fieldset>';
 }
 const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,catalogs,loans:loansScreen};
 function render(){
