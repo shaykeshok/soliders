@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const id = () => crypto.randomUUID();
 const dateKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
-const today = dateKey(new Date());
+const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateAt = offset => { const date = new Date(); date.setDate(date.getDate()+offset); return dateKey(date); };
 const format = (value, options={day:'numeric',month:'short'}) => new Intl.DateTimeFormat('he-IL',options).format(new Date(value.slice(0,10)+'T12:00:00'));
 const range = (start,end) => start === end ? format(start) : format(start)+' – '+format(end);
@@ -45,6 +45,7 @@ const icons = {
 };
 const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[key==='loans'?'stock':key]+'</svg>';
 const pages = {home:'סקירה כללית',people:'הצוות',calendar:'יומן אירועים',reports:'דוחות',stock:'מלאי',admin:'ניהול הרשאות'};
+pages.daily='היום שלי';pages.completion='השלמת פרטים';icons.daily=icons.calendar;icons.completion=icons.people;
 pages.loans='השאלות ציוד';pages.catalogs='רשימות מערכת';icons.catalogs=icons.admin;
 const btn = (label,action,ident='',variant='')=>'<button type="button" class="btn '+variant+'" data-action="'+action+'" data-id="'+esc(ident)+'">'+esc(label)+'</button>';
 const opt = (value,label,selected)=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>';
@@ -56,16 +57,16 @@ const table = (headers,rows)=>'<div class="tablewrap"><table><thead><tr>'+header
 const card = body => '<section class="card pad">'+body+'</section>';
 const section = (title,link='',caption='')=>'<div class="sectionhead"><h2>'+title+'</h2>'+(link?'<a href="#'+link+'">'+caption+' ←</a>':'')+'</div>';
 const eventRow = e => '<div class="row"><div class="rowTitle"><div class="datebox"><strong>'+Number(e.start.slice(8))+'</strong>'+format(e.start,{month:'short'})+'</div><div><strong>'+esc(e.name)+'</strong><div class="muted">'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+'</div></div></div><div class="actions">'+pill(e.type)+btn('פרטים','event',e.id)+'</div></div>';
-const permitted = page => (!['admin','catalogs'].includes(page)||user().role==='admin') && (page!=='stock'||user().role!=='member');
+const permitted = page => (page!=='completion'||canManage(user().unit)) && (!['admin','catalogs'].includes(page)||user().role==='admin') && (page!=='stock'||user().role!=='member');
 function dashboard() {
  const upcoming=events().filter(e=>e.end>=today).sort((a,b)=>a.start.localeCompare(b.start));
  const metric=(label,val,caption,key)=>'<div class="metric"><div>'+label+'<span class="icon">'+icon(key)+'</span></div><strong>'+val+'</strong><small>'+caption+'</small></div>';
- return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>הצוות שלך והפעילות הקרובה</h1><p>חיילי הצוות, האירועים והמשימות שבאחריותך.</p></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
+ return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>הצוות שלך והפעילות הקרובה</h1><p>חיילי הצוות, האירועים והמשימות שבאחריותך.</p><a class="btn primary" href="#daily">היום שלי ←</a></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
  '<div class="metrics">'+metric('חיילים פעילים במסגרת',activePeople().length,'חיילים בסטטוס פעיל','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('השאלות פתוחות של הצוות',loansReady?equipmentLoans.filter(loan=>loan.status==='active'&&(user().role==='member'||canUnit(loan.unit))).length:'—',loansReady?'השאלות ציוד פעילות במסגרת שלך':loanLoadError?'לא ניתן לטעון את ההשאלות':'טוענים השאלות…','loans')+'</div>'+
  '<div class="cols">'+card(section('אירועים קרובים','calendar','ליומן האירועים')+(upcoming.slice(0,4).map(eventRow).join('')||empty('אין אירועים קרובים')))+card(section('חיילים פעילים לפי מסגרת','people','הצגת החיילים')+(units.filter(u=>canUnit(u.id)).map(u=>'<div class="row"><strong>'+u.name+'</strong>'+pill(activePeople().filter(p=>p.unit===u.id).length+' פעילים בשיוך ישיר')+'</div>').join('')||empty('אין מסגרות בתצוגה')) )+'</div>';
 }
 function roster() {
- return head('הצוות','החיילים שבאחריותך לפי מסגרת',canManage(user().unit)?btn('+ הוספת חייל','personNew','','primary'):'')+
+ return head('הצוות','החיילים שבאחריותך לפי מסגרת',canManage(user().unit)?'<div class="actions">'+btn('השלמת פרטים','completionOpen')+btn('+ הוספת חייל','personNew','','primary')+'</div>':'')+
  card('<div class="toolbar"><input id="search" type="search" aria-label="חיפוש חיילים" placeholder="חיפוש לפי שם או מספר אישי" value="'+esc(filters.search)+'"><select id="unitFilter" aria-label="סינון לפי מסגרת">'+opt('','כל המסגרות',filters.unit)+unitOptions(filters.unit)+'</select><select id="statusFilter" aria-label="סינון לפי סטטוס מילואים">'+rosterStatusOptions()+'</select></div><div id="rosterRows">'+rosterRows()+'</div>');
 }
 function rosterStatusOptions(){
@@ -113,7 +114,7 @@ function catalogField(category,value){
  const chosen=Array.isArray(value)?value:(value?[value]:[]);const names=[...new Set([...state.catalogs.filter(c=>c.category===category).map(c=>c.name),...chosen])];
  return '<details class="catalog-group"><summary>'+catalogLabels[category]+'</summary><div class="catalog-options">'+names.map(name=>'<label class="catalog-option"><input type="checkbox" name="'+category+'" value="'+esc(name)+'" '+(chosen.includes(name)?'checked':'')+'><span>'+esc(name)+'</span></label>').join('')+(!names.length?'<span class="muted catalog-empty">אין סוגים מוגדרים. ניתן להוסיף במסך רשימות מערכת.</span>':'')+'</div></details>';
 }
-const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,catalogs,loans:loansScreen};
+const renderers={home:dashboard,people:roster,calendar,reports:report,stock:inventory,admin,catalogs,loans:loansScreen,daily:dailyScreen,completion:completionScreen};
 function render(){
  if (!currentUser) return;
  const requested=location.hash.slice(1);
@@ -685,7 +686,7 @@ function taskBoard(e){
  let roster='';if(selectedShifts.length)roster=EventTasks.rosterText(e,view.date,view.taskId,view.shiftId,visibleParticipants(e));
  const cards=list.map(shift=>'<article class="task-shift"><div class="sectionhead"><div><h3>'+esc(taskNames(e,shift.taskId))+'</h3><p>'+esc(EventTasks.timeLabel(shift))+(view.mode==='task'||shift.date!==view.date?' · התחלה '+format(shift.date,{day:'numeric',month:'short',year:'numeric'}):'')+'</p></div>'+pill(names(shift).length+' משתתפים')+'</div><div class="task-assignees">'+(names(shift).map(p=>pill(p.name)).join(' ')||'<span class="muted">טרם שובצו משתתפים</span>')+'</div>'+(shift.note?'<p class="spaced">'+esc(shift.note)+'</p>':'')+(manage?'<div class="actions spaced">'+btn('עריכת שיבוץ','taskShiftEdit',e.id+'|'+shift.id)+btn('מחיקת שיבוץ','taskShiftDelete',e.id+'|'+shift.id,'danger')+'</div>':'')+'</article>').join('');
  const catalog=tasks.map(task=>'<div class="row"><strong>'+esc(task.name)+(task.archived?' <span class="muted">(בארכיון)</span>':'')+'</strong>'+(manage?'<div class="actions">'+btn('עריכה','taskEdit',e.id+'|'+task.id)+btn(task.archived?'החזרה לשימוש':'העברה לארכיון','taskArchive',e.id+'|'+task.id)+'</div>':'')+'</div>').join('');
- dialog('משימות ושיבוץ — '+e.name,'<div class="actions">'+btn('חזרה לאירוע','taskBack',e.id)+(manage?btn('+ משימה חדשה','taskNew',e.id)+btn('+ שיבוץ חדש','taskShiftNew',e.id,'primary')+btn('היסטוריית שינויים','taskHistory',e.id):'')+'</div><details class="spaced task-catalog"><summary>משימות האירוע ('+tasks.length+')</summary>'+(catalog||empty('טרם הוגדרו משימות'))+'</details><div class="task-toolbar spaced" data-event="'+esc(e.id)+'">'+select('תצוגה','taskViewMode',opt('day','יום נבחר',view.mode)+opt('task','כל התאריכים למשימה',view.mode),'id="taskBoardMode"')+field('יום להצגה ולהעתקה','taskDay',view.date,'date','id="taskBoardDate" min="'+e.start+'" max="'+e.end+'"')+select('משימה','taskFilter',opt('','כל המשימות',view.taskId)+tasks.map(t=>opt(t.id,t.name+(t.archived?' (בארכיון)':''),view.taskId)).join(''),'id="taskBoardTask"')+select('משמרת','shiftFilter',opt('','כל המשמרות',view.shiftId)+shifts.map(s=>opt(s.id,taskNames(e,s.taskId)+' — '+EventTasks.timeLabel(s)+(s.date!==view.date?' (התחלה ביום קודם)':''),view.shiftId)).join(''),'id="taskBoardShift"')+'</div><h3 class="spaced">'+(view.mode==='task'?'כל השיבוצים למשימה':'שיבוצים ביום הנבחר')+'</h3>'+ (cards||empty('אין שיבוצים בבחירה הזו'))+(roster?'<section class="task-roster spaced"><div class="sectionhead"><h2>שבצ״ק</h2>'+(['admin','command','logistics'].includes(user().role)?btn('העתקת שבצ״ק','taskCopy',e.id,'primary'):'')+'</div><pre>'+esc(roster)+'</pre></section>':''));
+ dialog('משימות ושיבוץ — '+e.name,'<div class="actions">'+btn('חזרה לאירוע','taskBack',e.id)+(manage?btn('+ משימה חדשה','taskNew',e.id)+btn('+ שיבוץ חדש','taskShiftNew',e.id,'primary')+btn('שכפול שיבוצים','taskDuplicate',e.id)+btn('היסטוריית שינויים','taskHistory',e.id):'')+'</div><details class="spaced task-catalog"><summary>משימות האירוע ('+tasks.length+')</summary>'+(catalog||empty('טרם הוגדרו משימות'))+'</details><div class="task-toolbar spaced" data-event="'+esc(e.id)+'">'+select('תצוגה','taskViewMode',opt('day','יום נבחר',view.mode)+opt('task','כל התאריכים למשימה',view.mode),'id="taskBoardMode"')+field('יום להצגה ולהעתקה','taskDay',view.date,'date','id="taskBoardDate" min="'+e.start+'" max="'+e.end+'"')+select('משימה','taskFilter',opt('','כל המשימות',view.taskId)+tasks.map(t=>opt(t.id,t.name+(t.archived?' (בארכיון)':''),view.taskId)).join(''),'id="taskBoardTask"')+select('משמרת','shiftFilter',opt('','כל המשמרות',view.shiftId)+shifts.map(s=>opt(s.id,taskNames(e,s.taskId)+' — '+EventTasks.timeLabel(s)+(s.date!==view.date?' (התחלה ביום קודם)':''),view.shiftId)).join(''),'id="taskBoardShift"')+'</div><h3 class="spaced">'+(view.mode==='task'?'כל השיבוצים למשימה':'שיבוצים ביום הנבחר')+'</h3>'+ (cards||empty('אין שיבוצים בבחירה הזו'))+(roster?'<section class="task-roster spaced"><div class="sectionhead"><h2>שבצ״ק</h2>'+(['admin','command','logistics'].includes(user().role)?btn('העתקת שבצ״ק','taskCopy',e.id,'primary'):'')+'</div><pre>'+esc(roster)+'</pre></section>':''));
 }
 async function persistTaskChange(eid,change){
  const event=taskEvent(eid);if(!event||!canManage(event.unit))throw new Error('אין הרשאה לשינוי משימות באירוע');
@@ -780,4 +781,100 @@ document.addEventListener('change',ev=>{
  taskBoard(e);
 });
 
+
+let dailyView=null;
+function dailyScreen(){
+ const now=CommanderTools.israelClock();if(!dailyView)dailyView={...now};
+ const day=CommanderTools.dailySnapshot(events(),people(),dailyView.date,dailyView.time);
+ const personName=pid=>people().find(p=>p.id===pid)?.name||'';
+ const names=list=>list.length?'<div class="task-assignees">'+list.map(p=>btn(p.name,'person',p.id)).join('')+'</div>':empty('אין חיילים ברשימה הזו');
+ const metric=(label,number)=>'<div class="metric"><div>'+label+'</div><strong>'+number+'</strong></div>';
+ const leaveList=(list,key)=>list.length?table(['חייל','אירוע','שעה'],list.map(l=>[esc(personName(l.person)),esc(l.eventName),esc(l[key]||'לא הוזנה')])):empty('אין תנועות מתוכננות');
+ return head('היום שלי','תמונת מצב לפי התכנון באירועים — אינה דיווח נוכחות בפועל',btn('עכשיו','dailyNow','','primary'))+
+ card('<div class="toolbar daily-toolbar">'+field('תאריך','dailyDate',dailyView.date,'date','id="dailyDate" required')+field('שעה לפי שעון ישראל','dailyTime',dailyView.time,'time','id="dailyTime" required')+'</div><p class="muted">המצב מחושב לפי האירועים, היציאות והשיבוצים בתאריך ובשעה שנבחרו.</p>')+
+ '<div class="metrics spaced">'+metric('משתתפים באירועי היום',day.participants.length)+metric('במסגרת לפי התכנון',day.present.length)+metric('ביציאה בשעה שנבחרה',day.outside.length)+metric('ללא שיבוץ בשעה שנבחרה',day.unassigned.length)+'</div>'+
+ (!day.events.length?card(empty('אין אירועים בתאריך שנבחר. אפשר לבחור יום אחר.')):
+ '<div class="cols">'+card(section('במסגרת לפי התכנון')+names(day.present))+card(section('ביציאה')+names(day.outside))+card(section('משובצים בשעה שנבחרה')+names(day.assigned))+card(section('במסגרת וללא שיבוץ בשעה שנבחרה')+names(day.unassigned))+card(section('יוצאים ביום הנבחר')+leaveList(day.leaving,'outTime'))+card(section('חוזרים ביום הנבחר')+leaveList(day.returning,'backTime'))+'</div>'+
+ (day.unknownTimes?'<p class="notice spaced">כשלא הוזנה שעת יציאה או חזרה, היציאה מחושבת מתחילת יום היציאה ועד סוף יום החזרה.</p>':'')+
+ card(section('משימות לאורך היום')+(day.shifts.length?day.shifts.map(s=>'<article class="task-shift"><div class="sectionhead"><div><h3>'+esc(s.taskName)+'</h3><p>'+esc(s.eventName)+' · '+esc(EventTasks.timeLabel(s))+(s.date!==dailyView.date?' · התחלה '+format(s.date):'')+'</p></div>'+btn('לשיבוצים','dailyTask',s.eventId)+'</div><div class="task-assignees">'+(s.people.map(pid=>pill(personName(pid))).join(' ')||'<span class="muted">טרם שובצו חיילים</span>')+'</div></article>').join(''):empty('אין משימות ביום הזה')))+card(section('אירועי היום')+day.events.map(eventRow).join('')));
+}
+function taskDuplicateForm(e){
+ const view=taskViewFilter(e);
+ dialog('שכפול שיבוצים','<form><div class="formgrid">'+field('תחילת טווח המקור','from',view.date,'date','required min="'+e.start+'" max="'+e.end+'"')+field('סוף טווח המקור (כולל)','to',view.date,'date','required min="'+e.start+'" max="'+e.end+'"')+field('העתקה החל מתאריך','target',view.date<e.end?EventTasks.nextDate(view.date):e.end,'date','required min="'+e.start+'" max="'+e.end+'"')+'<label class="task-inline full"><input type="checkbox" name="includePeople" checked> העתקה גם של החיילים המשובצים</label><p class="notice full">אפשר להעתיק יום או טווח ימים בתוך האירוע. כל השיבוצים שמתחילים בטווח יועתקו לפי הפרש הימים; משמרות לילה שומרות על שעותיהן. שיבוץ זהה שכבר קיים ביעד ידולג. שיבוצים קיימים לא יוחלפו.</p></div></form>',fd=>{
+  const preview=CommanderTools.copyShifts(e,String(fd.get('from')),String(fd.get('to')),String(fd.get('target')),fd.get('includePeople')==='on',people(),id);
+  if(!preview.records.length)return 'אין שיבוצים חדשים להעתקה. '+preview.skipped+' שיבוצים זהים כבר קיימים ביעד.';
+  taskDuplicatePreview(e,preview);
+ },'תצוגה מקדימה');
+}
+function taskDuplicatePreview(e,preview){
+ const oldKeys=new Set(EventTasks.conflicts(e).map(w=>w.key));const warnings=EventTasks.conflicts(preview.event).filter(w=>!oldKeys.has(w.key));
+ dialog('אישור שכפול שיבוצים','<form><p>ייווצרו '+preview.records.length+' שיבוצים חדשים. '+preview.skipped+' שיבוצים זהים דולגו.</p>'+table(['תאריך','משימה','שעות','משתתפים'],preview.records.map(s=>[format(s.date),esc(taskNames(e,s.taskId)),esc(EventTasks.timeLabel(s)),s.people.length]))+(warnings.length?'<div class="notice spaced">נמצאו '+warnings.length+' חפיפות. לפני שמירה יידרש אישור מפורש.</div>':'')+'</form>',async()=>{
+  const current=taskEvent(e.id);if(!current||current._version!==e._version)throw new Error('האירוע השתנה. יש לפתוח מחדש את השכפול');
+  await persistTaskChange(e.id,event=>{event.taskShifts=[...(event.taskShifts||[]),...preview.records];});
+ },'אישור שכפול');
+}
+let completionSearch='',completionPreview=null,excelLibraryPromise;
+const completionPeople=()=>people().filter(p=>canManage(p.unit));
+function completionScreen(){
+ const list=completionPeople().filter(p=>ProfileCompletion.missing(p).length&&(!completionSearch||[p.name,p.number].join(' ').includes(completionSearch))).sort((a,b)=>a.name.localeCompare(b.name,'he'));
+ return head('השלמת פרטים','איסוף פרטים בלי כניסת החיילים לאפליקציה')+
+ card('<p>אפשר להעתיק בקשה אישית לווטסאפ, או להוריד קובץ אקסל למילוי ולהעלות אותו בחזרה. יתווספו רק פרטים חסרים; לפני שמירה תוצג רשימת השינויים.</p><div class="actions spaced">'+btn('הורדת אקסל למסגרת','completionExport','','primary')+btn('קליטת אקסל שמולא','completionImport')+'</div><p class="muted spaced">לשליחה לחייל בודד, השתמש בכפתור ״אקסל אישי״ ליד שמו. הקובץ יכלול רק אותו.</p>')+
+ card('<label>חיפוש חייל<input type="search" id="completionSearch" value="'+esc(completionSearch)+'" placeholder="שם או מספר אישי"></label><p class="spaced">'+list.length+' חיילים עם פרטים חסרים בתצוגה</p><div id="completionRows">'+completionRows(list)+'</div>');
+}
+function completionRows(list){return list.length?table(['חייל','מספר אישי','פרטים חסרים','פעולות'],list.map(p=>[esc(p.name),esc(p.number||'—'),ProfileCompletion.missing(p).map(f=>pill(f.label)).join(' '),'<div class="actions">'+btn('העתקת בקשה','completionRequest',p.id)+btn('אקסל אישי','completionExport',p.id)+btn('כרטיס חייל','person',p.id)+'</div>'])):empty('לא נמצאו חיילים עם פרטים חסרים');}
+function excelLibrary(){
+ if(window.ExcelJS)return Promise.resolve(window.ExcelJS);
+ if(!excelLibraryPromise)excelLibraryPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vendor/exceljs.min.js';script.onload=()=>window.ExcelJS?resolve(window.ExcelJS):reject(new Error('לא ניתן לטעון את כלי האקסל'));script.onerror=()=>reject(new Error('לא ניתן לטעון את כלי האקסל. יש לבדוק את החיבור ולנסות שוב'));document.head.appendChild(script);}).catch(error=>{excelLibraryPromise=null;throw error;});
+ return excelLibraryPromise;
+}
+async function exportCompletion(personId){
+ const list=completionPeople().filter(p=>(!personId||p.id===personId)&&ProfileCompletion.missing(p).length);if(!list.length)throw new Error('אין פרטים חסרים לייצוא');
+ const lib=await excelLibrary(),book=await ProfileCompletion.workbook(lib,list);
+ const data=await book.xlsx.writeBuffer(),blob=new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download='השלמת-פרטים-'+(personId?list[0].name.replace(/[^\p{L}\p{N} -]/gu,''):'מסגרת')+'-'+today+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+function completionImportForm(){
+ completionPreview=null;
+ dialog('קליטת פרטים מאקסל','<form><label>קובץ שמולא<input name="file" type="file" accept=".xlsx" required></label><p class="notice spaced">יש להשתמש בקובץ שיוצא ממסך זה. תאים ריקים לא ימחקו נתונים. ערכים קיימים לא יוחלפו. הקובץ יעובד לתצוגה מקדימה לפני כל שמירה.</p></form>',async(fd,form)=>{
+  const file=form.elements.file.files[0];if(!file||!/\.xlsx$/i.test(file.name))return 'יש לבחור קובץ xlsx';if(file.size>2*1024*1024)return 'הקובץ גדול מדי. יש לבחור קובץ עד 2MB';
+  const lib=await excelLibrary(),book=new lib.Workbook();try{await book.xlsx.load(await file.arrayBuffer());}catch{throw new Error('לא ניתן לקרוא את הקובץ. יש לבחור קובץ xlsx תקין שיוצא מהמערכת');}
+  completionPreview=ProfileCompletion.plan(ProfileCompletion.readWorkbook(book),completionPeople());completionPreviewDialog();
+ },'בדיקה ותצוגה מקדימה');
+}
+function completionPreviewDialog(){
+ const preview=completionPreview;
+ dialog('בדיקת השלמת פרטים','<form><p>'+preview.updates.length+' חיילים לעדכון. '+preview.ignored+' תאים עם נתונים קיימים דולגו.</p>'+(preview.issues.length?'<div class="notice spaced"><strong>יש לתקן את השגיאות בקובץ ולקלוט מחדש. דבר לא יישמר כעת.</strong><ul>'+preview.issues.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul></div>':'')+(preview.updates.length?table(['חייל','פרט','ערך שיוכנס'],preview.updates.flatMap(p=>p.changes.map(c=>[esc(p.name),esc(c.label),esc(c.value)]))):empty('אין פרטים חדשים להשלמה'))+'</form><div class="actions spaced">'+btn('בחירת קובץ אחר','completionImport')+'</div>',async()=>{
+  if(preview.issues.length)throw new Error('יש לתקן את השגיאות בקובץ לפני שמירה');if(!preview.updates.length)throw new Error('אין שינויים לשמירה');
+  for(const update of preview.updates){const p=state.people.find(p=>p.id===update.id);if(!p||!canManage(p.unit)||p._version!==update.version)throw new Error('נתוני החייל השתנו מאז הבדיקה. יש לקלוט מחדש את הקובץ');}
+  for(const update of preview.updates)Object.assign(state.people.find(p=>p.id===update.id),update.patch);
+  await finish('הפרטים החסרים נשמרו במסד הנתונים',{completion:true});completionPreview=null;
+ },'שמירת הפרטים החסרים');
+ if(preview.issues.length||!preview.updates.length)$('dialog-content').querySelector('[type="submit"]').disabled=true;
+}
+async function completionRequest(p){
+ const text=ProfileCompletion.requestText(p);try{await navigator.clipboard.writeText(text);$('toast').textContent='הבקשה הועתקה. אפשר להדביק אותה בווטסאפ';}
+ catch{dialog('בקשה להשלמת פרטים','<textarea id="completionRequestText" rows="15" readonly style="width:100%" aria-label="בקשה להשלמת פרטים">'+esc(text)+'</textarea>');$('completionRequestText').focus();$('completionRequestText').select();}
+}
+document.addEventListener('click',async ev=>{
+ const button=ev.target.closest('[data-action]');if(!button||!currentUser)return;const action=button.dataset.action,ident=button.dataset.id;
+ if(!['dailyNow','dailyTask','taskDuplicate','completionOpen','completionExport','completionImport','completionRequest'].includes(action))return;
+ try{
+  if(action==='dailyNow'){dailyView=CommanderTools.israelClock();render();}
+  else if(action==='dailyTask'){const e=taskEvent(ident);if(e){taskViewFilter(e).date=dailyView.date;taskBoard(e);}}
+  else if(action==='taskDuplicate'){const e=taskEvent(ident);if(e&&canManage(e.unit))taskDuplicateForm(e);}
+  else if(canManage(user().unit)){
+   if(action==='completionOpen')location.hash='completion';
+   else if(action==='completionImport')completionImportForm();
+   else if(action==='completionExport'){button.disabled=true;try{await exportCompletion(ident);}finally{button.disabled=false;}}
+   else if(action==='completionRequest'){const p=completionPeople().find(p=>p.id===ident);if(p)await completionRequest(p);}
+  }
+ }catch(error){dialog('הפעולה לא הושלמה','<p role="alert">'+esc(error.message||'יש לנסות שוב')+'</p>');}
+});
+document.addEventListener('change',ev=>{
+ if(!currentUser)return;
+ if(['dailyDate','dailyTime'].includes(ev.target.id)&&ev.target.value){const value=ev.target.value;dailyView= dailyView||CommanderTools.israelClock();if(ev.target.id==='dailyDate'){if(!EventTasks.validDate(value))return;dailyView.date=value;}else{if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return;dailyView.time=value;}render();}
+});
+document.addEventListener('input',ev=>{if(ev.target.id==='completionSearch'){completionSearch=ev.target.value.trim();const list=completionPeople().filter(p=>ProfileCompletion.missing(p).length&&[p.name,p.number].join(' ').includes(completionSearch)).sort((a,b)=>a.name.localeCompare(b.name,'he'));$('completionRows').innerHTML=completionRows(list);}});
+
 loadSession();
+
