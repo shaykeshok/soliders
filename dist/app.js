@@ -19,7 +19,7 @@ let lastSaveRequest=null;
 let currentUser = null;
 let serverMembers = [];
 let month = new Date();
-let filters = {search:'',unit:''};
+let filters = {search:'',unit:'',status:'פעיל'};
 let toastTimer;
 const user = () => currentUser;
 const unitName = uid => units.find(x=>x.id===uid)?.name ?? 'כל היחידות';
@@ -33,6 +33,8 @@ const canStock = unit => ['admin','command','logistics'].includes(user().role) &
 const people = () => state.people.filter(p=>user().role==='member'?p.id===user().person:canUnit(p.unit));
 const events = () => state.events.filter(e=>user().role==='member'?e.people.includes(user().person):canUnit(e.unit)||scope(e.unit,user().unit));
 const stock = () => state.stock.filter(s=>canStock(s.unit));
+const reserveStatus = person => String(person.lifeStatus||'').trim();
+const activePeople = () => people().filter(person=>reserveStatus(person)==='פעיל');
 const icons = {
  home:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
  people:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m4 10v-2a5 5 0 0 0-3-5"/>',
@@ -59,15 +61,19 @@ function dashboard() {
  const upcoming=events().filter(e=>e.end>=today).sort((a,b)=>a.start.localeCompare(b.start));
  const metric=(label,val,caption,key)=>'<div class="metric"><div>'+label+'<span class="icon">'+icon(key)+'</span></div><strong>'+val+'</strong><small>'+caption+'</small></div>';
  return '<div class="hero"><div><div class="eyebrow">'+esc(unitName(user().unit))+' · '+format(today,{weekday:'long',day:'numeric',month:'long'})+'</div><h1>הצוות שלך והפעילות הקרובה</h1><p>חיילי הצוות, האירועים והמשימות שבאחריותך.</p></div>'+(canManage(user().unit)?btn('+ אירוע חדש','eventNew','','primary'):'')+'</div>'+
- '<div class="metrics">'+metric('חיילים במסגרת',people().length,'חיילים בתצוגה הנוכחית','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('השאלות פתוחות של הצוות',loansReady?equipmentLoans.filter(loan=>loan.status==='active'&&(user().role==='member'||canUnit(loan.unit))).length:'—',loansReady?'השאלות ציוד פעילות במסגרת שלך':loanLoadError?'לא ניתן לטעון את ההשאלות':'טוענים השאלות…','loans')+'</div>'+
- '<div class="cols">'+card(section('אירועים קרובים','calendar','ליומן האירועים')+(upcoming.slice(0,4).map(eventRow).join('')||empty('אין אירועים קרובים')))+card(section('חיילים לפי מסגרת','people','הצגת החיילים')+(units.filter(u=>canUnit(u.id)).map(u=>'<div class="row"><strong>'+u.name+'</strong>'+pill(people().filter(p=>p.unit===u.id).length+' בשיוך ישיר')+'</div>').join('')||empty('אין מסגרות בתצוגה')) )+'</div>';
+ '<div class="metrics">'+metric('חיילים פעילים במסגרת',activePeople().length,'חיילים בסטטוס פעיל','people')+metric('אירועים קרובים',upcoming.length,'אירועים שטרם הסתיימו','calendar')+metric('יציאות מתוכננות',upcoming.flatMap(visibleLeaves).filter(l=>l.out>=today).length,'יציאות מהיום ואילך','reports')+metric('השאלות פתוחות של הצוות',loansReady?equipmentLoans.filter(loan=>loan.status==='active'&&(user().role==='member'||canUnit(loan.unit))).length:'—',loansReady?'השאלות ציוד פעילות במסגרת שלך':loanLoadError?'לא ניתן לטעון את ההשאלות':'טוענים השאלות…','loans')+'</div>'+
+ '<div class="cols">'+card(section('אירועים קרובים','calendar','ליומן האירועים')+(upcoming.slice(0,4).map(eventRow).join('')||empty('אין אירועים קרובים')))+card(section('חיילים פעילים לפי מסגרת','people','הצגת החיילים')+(units.filter(u=>canUnit(u.id)).map(u=>'<div class="row"><strong>'+u.name+'</strong>'+pill(activePeople().filter(p=>p.unit===u.id).length+' פעילים בשיוך ישיר')+'</div>').join('')||empty('אין מסגרות בתצוגה')) )+'</div>';
 }
 function roster() {
  return head('הצוות','החיילים שבאחריותך לפי מסגרת',canManage(user().unit)?btn('+ הוספת חייל','personNew','','primary'):'')+
- card('<div class="toolbar"><input id="search" type="search" aria-label="חיפוש חיילים" placeholder="חיפוש לפי שם או מספר אישי" value="'+esc(filters.search)+'"><select id="unitFilter" aria-label="סינון לפי מסגרת">'+opt('','כל המסגרות',filters.unit)+unitOptions(filters.unit)+'</select></div><div id="rosterRows">'+rosterRows()+'</div>');
+ card('<div class="toolbar"><input id="search" type="search" aria-label="חיפוש חיילים" placeholder="חיפוש לפי שם או מספר אישי" value="'+esc(filters.search)+'"><select id="unitFilter" aria-label="סינון לפי מסגרת">'+opt('','כל המסגרות',filters.unit)+unitOptions(filters.unit)+'</select><select id="statusFilter" aria-label="סינון לפי סטטוס מילואים">'+rosterStatusOptions()+'</select></div><div id="rosterRows">'+rosterRows()+'</div>');
+}
+function rosterStatusOptions(){
+ const statuses=[...new Set(['פעיל',...state.catalogs.filter(c=>c.category==='lifeStatuses').map(c=>String(c.name||'').trim()),...people().map(reserveStatus)].filter(Boolean))];
+ return opt('','כל הסטטוסים',filters.status)+statuses.map(name=>opt(name,name,filters.status)).join('')+opt('__unset__','לא הוגדר',filters.status);
 }
 function rosterRows() {
- const list=people().filter(p=>(!filters.unit||p.unit===filters.unit)&&[p.name,p.number].join(' ').toLowerCase().includes(filters.search.trim().toLowerCase())).sort((a,b)=>String(a.name||'').trim().localeCompare(String(b.name||'').trim(),'he',{sensitivity:'base',numeric:true}));
+ const list=people().filter(p=>(!filters.unit||p.unit===filters.unit)&&(!filters.status||(filters.status==='__unset__'?!reserveStatus(p):reserveStatus(p)===filters.status))&&[p.name,p.number].join(' ').toLowerCase().includes(filters.search.trim().toLowerCase())).sort((a,b)=>String(a.name||'').trim().localeCompare(String(b.name||'').trim(),'he',{sensitivity:'base',numeric:true}));
  return list.length?table(['שם','מסגרת','מספר אישי','אזור','סטטוס מילואים','פעולות'],list.map(p=>[esc(p.name),pill(unitName(p.unit)),esc(p.number||'—'),esc(p.region||'—'),esc(p.lifeStatus||'לא הוגדר'),'<div class="actions">'+btn('כרטיס חייל','person',p.id)+(canManage(p.unit)?btn('מחיקה','personDelete',p.id,'danger'):'')+'</div>'])):empty('לא נמצאו חיילים');
 }
 function calendar() {
@@ -385,6 +391,7 @@ document.addEventListener('click',ev=>{
 document.addEventListener('input',ev=>{if(ev.target.id==='search'){filters.search=ev.target.value;$('rosterRows').innerHTML=rosterRows();}});
 document.addEventListener('change',ev=>{
  if(ev.target.id==='unitFilter'){filters.unit=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
+ if(ev.target.id==='statusFilter'){filters.status=ev.target.value;$('rosterRows').innerHTML=rosterRows();}
 });
 window.addEventListener('hashchange',()=>{render();if(!location.hash||['#home','#loans'].includes(location.hash))loadEquipmentLoans().then(render);});
 window.addEventListener('focus',async()=>{if(!currentUser||pendingSave||$('modal').open)return;try{applyData(await dataApi());await loadEquipmentLoans();render();}catch{$('toast').textContent='הרענון נכשל. נסו לטעון מחדש.';}});
@@ -419,7 +426,7 @@ async function loadSession() {
   currentUser=Object.freeze(data.user);
   applyData(await dataApi());
   try{await importLegacy();}catch(error){$('toast').textContent='הייבוא טרם הושלם. הנתונים בדפדפן נשמרו. '+error.message;}
-  filters={search:'',unit:''};
+  filters={search:'',unit:'',status:'פעיל'};
   if (location.search) history.replaceState(null,'',location.pathname+location.hash);
   await loadEquipmentLoans();
   render();
