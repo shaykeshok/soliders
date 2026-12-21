@@ -39,3 +39,6 @@
 #completionRows .pill{margin:3px}
 #completionRows .actions{flex-wrap:wrap}
 @media(max-width:680px){.daily-toolbar{grid-template-columns:1fr}.task-assignees .btn{white-space:normal}.task-shift .sectionhead{align-items:flex-start;flex-wrap:wrap}}
+
+
+.leave-reason{display:block;min-width:140px;max-width:280px;white-space:pre-wrap;overflow-wrap:anywhere}

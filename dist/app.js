@@ -273,7 +273,7 @@ function showEvent(e){
  dialog(e.name,'<p>'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+' · '+esc(e.type)+'</p>'+
  '<div class="spaced"><div class="sectionhead"><h2>משתתפים</h2>'+(['admin','command','logistics'].includes(user().role)&&participants.length?btn('העתקת אישורי כניסה','copyEntryApprovals',e.id):'')+'</div>'+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
  '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div>'+
- (leaves.length?table(['חייל','יציאה','חזרה',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
+ (leaves.length?table(['חייל','יציאה','חזרה','סיבת יציאה / לאן יוצא',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),'<span class="leave-reason">'+esc(l.reason||'—')+'</span>',...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
  taskSection(e)+(editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
 }
 
@@ -320,8 +320,9 @@ function leaveForm(e,l={out:e.start,back:e.end}){
  const leaveId=l.id||id();
  dialog(l.id?'עריכת יציאה':'רישום יציאה','<form><div class="formgrid">'+select('חייל','person',visibleParticipants(e).map(p=>opt(p.id,p.name,l.person)).join(''),'required')+
  field('תאריך יציאה','out',l.out,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת יציאה (רשות)','outTime',l.outTime,'time')+
- field('תאריך חזרה','back',l.back,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת חזרה (רשות)','backTime',l.backTime,'time')+'</div></form>',fd=>{
-  const data=Object.fromEntries(fd);
+ field('תאריך חזרה','back',l.back,'date','required min="'+e.start+'" max="'+e.end+'"')+field('שעת חזרה (רשות)','backTime',l.backTime,'time')+'<label class="full">סיבת יציאה / לאן יוצא<textarea name="reason" maxlength="500" rows="2" placeholder="לדוגמה: יציאה הביתה, תור רפואי או סידור אישי">'+esc(l.reason||'')+'</textarea></label></div></form>',fd=>{
+  const data=Object.fromEntries(fd);data.reason=String(data.reason||'').trim();
+  if(data.reason.length>500)return 'סיבת היציאה יכולה להכיל עד 500 תווים';
   if(data.back<data.out||(data.back===data.out&&data.outTime&&data.backTime&&data.backTime<data.outTime))return 'החזרה חייבת להיות בשעת היציאה או אחריה';
   if(!e.people.includes(data.person)||data.out<e.start||data.back>e.end)return 'יש לבחור משתתף וטווח בתוך תאריכי האירוע';
   const current=state.events.find(x=>x.id===e.id);if(l.id)Object.assign(current.leaves.find(x=>x.id===l.id),data);else current.leaves.push({...data,id:leaveId});
@@ -789,7 +790,7 @@ function dailyScreen(){
  const personName=pid=>people().find(p=>p.id===pid)?.name||'';
  const names=list=>list.length?'<div class="task-assignees">'+list.map(p=>btn(p.name,'person',p.id)).join('')+'</div>':empty('אין חיילים ברשימה הזו');
  const metric=(label,number)=>'<div class="metric"><div>'+label+'</div><strong>'+number+'</strong></div>';
- const leaveList=(list,key)=>list.length?table(['חייל','אירוע','שעה'],list.map(l=>[esc(personName(l.person)),esc(l.eventName),esc(l[key]||'לא הוזנה')])):empty('אין תנועות מתוכננות');
+ const leaveList=(list,key)=>list.length?table(['חייל','אירוע','שעה','סיבת יציאה / לאן יוצא'],list.map(l=>[esc(personName(l.person)),esc(l.eventName),esc(l[key]||'לא הוזנה'),'<span class="leave-reason">'+esc(l.reason||'—')+'</span>'])):empty('אין תנועות מתוכננות');
  return head('היום שלי','תמונת מצב לפי התכנון באירועים — אינה דיווח נוכחות בפועל',btn('עכשיו','dailyNow','','primary'))+
  card('<div class="toolbar daily-toolbar">'+field('תאריך','dailyDate',dailyView.date,'date','id="dailyDate" required')+field('שעה לפי שעון ישראל','dailyTime',dailyView.time,'time','id="dailyTime" required')+'</div><p class="muted">המצב מחושב לפי האירועים, היציאות והשיבוצים בתאריך ובשעה שנבחרו.</p>')+
  '<div class="metrics spaced">'+metric('משתתפים באירועי היום',day.participants.length)+metric('במסגרת לפי התכנון',day.present.length)+metric('ביציאה בשעה שנבחרה',day.outside.length)+metric('ללא שיבוץ בשעה שנבחרה',day.unassigned.length)+'</div>'+
@@ -877,4 +878,5 @@ document.addEventListener('change',ev=>{
 document.addEventListener('input',ev=>{if(ev.target.id==='completionSearch'){completionSearch=ev.target.value.trim();const list=completionPeople().filter(p=>ProfileCompletion.missing(p).length&&[p.name,p.number].join(' ').includes(completionSearch)).sort((a,b)=>a.name.localeCompare(b.name,'he'));$('completionRows').innerHTML=completionRows(list);}});
 
 loadSession();
+
 
