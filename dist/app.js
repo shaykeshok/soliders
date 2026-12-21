@@ -273,7 +273,7 @@ function showEvent(e){
  dialog(e.name,'<p>'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+' · '+esc(e.type)+'</p>'+
  '<div class="spaced"><div class="sectionhead"><h2>משתתפים</h2>'+(['admin','command','logistics'].includes(user().role)&&participants.length?btn('העתקת אישורי כניסה','copyEntryApprovals',e.id):'')+'</div>'+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
  '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div>'+
- (leaves.length?table(['חייל','יציאה','חזרה','סיבת יציאה / לאן יוצא',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),esc(l.reason||'—'),...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
+ (leaves.length?table(['חייל','יציאה','חזרה','סיבת יציאה / לאן יוצא',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),'<span class="leave-reason">'+esc(l.reason||'—')+'</span>',...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
  taskSection(e)+(editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
 }
 
@@ -790,7 +790,7 @@ function dailyScreen(){
  const personName=pid=>people().find(p=>p.id===pid)?.name||'';
  const names=list=>list.length?'<div class="task-assignees">'+list.map(p=>btn(p.name,'person',p.id)).join('')+'</div>':empty('אין חיילים ברשימה הזו');
  const metric=(label,number)=>'<div class="metric"><div>'+label+'</div><strong>'+number+'</strong></div>';
- const leaveList=(list,key)=>list.length?table(['חייל','אירוע','שעה','סיבת יציאה / לאן יוצא'],list.map(l=>[esc(personName(l.person)),esc(l.eventName),esc(l[key]||'לא הוזנה'),esc(l.reason||'—')])):empty('אין תנועות מתוכננות');
+ const leaveList=(list,key)=>list.length?table(['חייל','אירוע','שעה','סיבת יציאה / לאן יוצא'],list.map(l=>[esc(personName(l.person)),esc(l.eventName),esc(l[key]||'לא הוזנה'),'<span class="leave-reason">'+esc(l.reason||'—')+'</span>'])):empty('אין תנועות מתוכננות');
  return head('היום שלי','תמונת מצב לפי התכנון באירועים — אינה דיווח נוכחות בפועל',btn('עכשיו','dailyNow','','primary'))+
  card('<div class="toolbar daily-toolbar">'+field('תאריך','dailyDate',dailyView.date,'date','id="dailyDate" required')+field('שעה לפי שעון ישראל','dailyTime',dailyView.time,'time','id="dailyTime" required')+'</div><p class="muted">המצב מחושב לפי האירועים, היציאות והשיבוצים בתאריך ובשעה שנבחרו.</p>')+
  '<div class="metrics spaced">'+metric('משתתפים באירועי היום',day.participants.length)+metric('במסגרת לפי התכנון',day.present.length)+metric('ביציאה בשעה שנבחרה',day.outside.length)+metric('ללא שיבוץ בשעה שנבחרה',day.unassigned.length)+'</div>'+
