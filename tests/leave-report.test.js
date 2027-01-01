@@ -34,7 +34,7 @@ test('PDF endpoint rejects unauthenticated/member/out-of-scope/invalid requests 
  }finally{await a.close();}
 });
 test('real packaged Chromium renders valid Hebrew PDFs for short, empty and multipage reports',async()=>{
- const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const pdf=await renderLeaveReport(short);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),1);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
+ const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const [pdf,parallel]=await Promise.all([renderLeaveReport(short),renderLeaveReport(short)]);assert.equal((await PDFDocument.load(parallel)).getPageCount(),1);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),1);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
  const many={...short,rows:Array.from({length:100},(_,i)=>({...short.rows[0],name:'חייל בדיקה '+i+' בעל שם משפחה ארוך במיוחד כדי לוודא שבירת שורות'}))};const long=await renderLeaveReport(many);doc=await PDFDocument.load(long);assert.ok(doc.getPageCount()>=3);assert.ok(doc.getPageCount()<15);
  const empty={...short,rows:[]};assert.match(await leaveReportHtml(empty),/אין יציאות וחזרות רשומות/);assert.equal((await PDFDocument.load(await renderLeaveReport(empty))).getPageCount(),1);
 });
