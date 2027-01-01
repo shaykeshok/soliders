@@ -16,10 +16,11 @@ test('report model uses Israel issue date, preserves multiple departures, sorts 
 });
 test('PDF endpoint applies real DB scope for commanders/logistics/admins, uses a downloadable filename and never mutates events',async()=>{
  const a=await app(),{db}=a;try{
-  await mutate(db,admin,[{kind:'events',data:event}]);let before=(await db.query("SELECT version FROM app_records WHERE kind='events' AND id=$1",[event.id])).rows[0].version;
+  await mutate(db,admin,[{kind:'events',data:{...event,people:[...event.people,'two']}}]);
+  const inactive=(await db.query("SELECT data,version FROM app_records WHERE kind='people' AND id='two'")).rows[0];await mutate(db,command,[{kind:'people',data:{...inactive.data,lifeStatus:'גר בחו\"ל'},version:inactive.version}]);let before=(await db.query("SELECT version FROM app_records WHERE kind='events' AND id=$1",[event.id])).rows[0].version;
   for(const actor of [command,{...command,role:'logistics'},admin]){
    let captured;const res=response();await handler(request(),res,{db,session:async()=>({user:actor}),now:()=>now,renderPdf:async model=>{captured=model;return Buffer.from('%PDF-1.7\nsynthetic');}});
-   assert.equal(res.statusCode,200);assert.equal(res.headers['Content-Type'],'application/pdf');assert.match(res.headers['Cache-Control'],/no-store/);assert.match(res.headers['Content-Disposition'],/attachment; filename=/);assert.match(res.headers['Content-Disposition'],/filename\*=UTF-8''/);assert.equal(captured.rows.length,actor.role==='admin'?3:2);assert.equal(res.body.subarray(0,5).toString(),'%PDF-');
+   assert.equal(res.statusCode,200);assert.equal(res.headers['Content-Type'],'application/pdf');assert.match(res.headers['Cache-Control'],/no-store/);assert.match(res.headers['Content-Disposition'],/attachment; filename=/);assert.match(res.headers['Content-Disposition'],/filename\*=UTF-8''/);assert.equal(captured.rows.length,actor.role==='admin'?3:2);assert.equal(captured.attendees.length,actor.role==='admin'?3:2);assert.ok(captured.attendees.includes('ברק בדיקה'));assert.equal(captured.attendees.includes('חייל במסגרת אחרת'),actor.role==='admin');assert.equal(res.body.subarray(0,5).toString(),'%PDF-');
   }
   assert.equal((await db.query("SELECT version FROM app_records WHERE kind='events' AND id=$1",[event.id])).rows[0].version,before);
  }finally{await a.close();}
@@ -34,9 +35,9 @@ test('PDF endpoint rejects unauthenticated/member/out-of-scope/invalid requests 
  }finally{await a.close();}
 });
 test('real packaged Chromium renders valid Hebrew PDFs for short, empty and multipage reports',async()=>{
- const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const [pdf,parallel]=await Promise.all([renderLeaveReport(short),renderLeaveReport(short)]);assert.equal((await PDFDocument.load(parallel)).getPageCount(),1);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),1);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
- const many={...short,rows:Array.from({length:100},(_,i)=>({...short.rows[0],name:'חייל בדיקה '+i+' בעל שם משפחה ארוך במיוחד כדי לוודא שבירת שורות'}))};const long=await renderLeaveReport(many);doc=await PDFDocument.load(long);assert.ok(doc.getPageCount()>=3);assert.ok(doc.getPageCount()<15);
- const empty={...short,rows:[]};assert.match(await leaveReportHtml(empty),/אין יציאות וחזרות רשומות/);assert.equal((await PDFDocument.load(await renderLeaveReport(empty))).getPageCount(),1);
+ const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const [pdf,parallel]=await Promise.all([renderLeaveReport(short),renderLeaveReport(short)]);assert.equal((await PDFDocument.load(parallel)).getPageCount(),2);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),2);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
+ const many={...short,attendees:Array.from({length:100},(_,i)=>'משתתף בדיקה '+i+' שם משפחה לדוגמה'),rows:Array.from({length:100},(_,i)=>({...short.rows[0],name:'חייל בדיקה '+i+' בעל שם משפחה ארוך במיוחד כדי לוודא שבירת שורות'}))};const long=await renderLeaveReport(many);doc=await PDFDocument.load(long);assert.ok(doc.getPageCount()>=3);assert.ok(doc.getPageCount()<15);
+ const empty={...short,rows:[],attendees:[]};assert.match(await leaveReportHtml(empty),/אין יציאות וחזרות רשומות/);assert.match(await leaveReportHtml(empty),/אין משתתפים רשומים לאירוע/);assert.equal((await PDFDocument.load(await renderLeaveReport(empty))).getPageCount(),2);
 });
 test('event PDF button downloads a binary response with its Hebrew filename and restores its state on failed/repeated attempts',async()=>{
  const a=await app(),{w,db}=a;try{
@@ -50,4 +51,13 @@ test('event PDF button downloads a binary response with its Hebrew filename and 
 });
 test('members do not receive the export button even when they can view their own event',async()=>{
  const a=await app({role:'member',unit:'a',person:'one',email:'member@example.com',name:'חייל בדיקה'}),{w,db}=a;try{await mutate(db,admin,[{kind:'events',data:event}]);await a.refresh();w.eval('showEvent(state.events[0])');assert.equal(w.document.querySelector('[data-action="eventLeavesPdf"]'),null);}finally{await a.close();}
+});
+
+test('attendee appendix starts on its own page, lists all registered soldiers once alphabetically and includes soldiers without leave',async()=>{
+ const extra={id:'arrival',name:'אביב מגיע',lifeStatus:'גר בחו"ל',phone:'0501234567',identity:'123456789'};
+ const model=leaveReportModel({...event,people:['one','arrival','one']},[people[0],extra,people[1]],'מחלקה',now);
+ assert.deepEqual(model.attendees,['אביב מגיע','חייל ראשון']);assert.equal(model.rows.length,2);
+ const html=await leaveReportHtml(model),appendix=html.slice(html.indexOf('<section class="attendee-report">'));
+ assert.match(html,/break-before:page/);assert.match(appendix,/משתתפי האירוע/);assert.match(appendix,/אימון בדיקה/);assert.match(appendix,/תאריך הפקת הדוח/);assert.match(appendix,/אביב מגיע/);assert.match(appendix,/סך הכול 2 משתתפים/);assert.ok(!appendix.includes(extra.phone));assert.ok(!appendix.includes(extra.identity));assert.ok(!appendix.includes(people[1].name));
+ const hostile=await leaveReportHtml({...model,attendees:['<img src=x onerror="bad()">']});assert.ok(!hostile.includes('<img'));assert.match(hostile,/&lt;img/);
 });
