@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PDFDocument} from 'pdf-lib';
-import {leaveReportModel,leaveReportHtml,renderLeaveReport} from '../lib/leave-report.js';
+import {JSDOM} from 'jsdom';
+import {readData} from '../lib/data-store.js';
+import {leaveReportModel,leaveReportHtml,renderLeaveReport,unitContains} from '../lib/leave-report.js';
 import handler from '../api/event-leaves-pdf.js';
 import {app,admin,command,mutate,response,click,wait} from './helpers/browser.js';
 const people=[{id:'one',name:'חייל ראשון',identity:'987654321',phone:'0549999999'},{id:'outside',name:'חייל במסגרת אחרת'}];
@@ -35,9 +37,9 @@ test('PDF endpoint rejects unauthenticated/member/out-of-scope/invalid requests 
  }finally{await a.close();}
 });
 test('real packaged Chromium renders valid Hebrew PDFs for short, empty and multipage reports',async()=>{
- const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const [pdf,parallel]=await Promise.all([renderLeaveReport(short),renderLeaveReport(short)]);assert.equal((await PDFDocument.load(parallel)).getPageCount(),2);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),2);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
- const many={...short,attendees:Array.from({length:100},(_,i)=>'משתתף בדיקה '+i+' שם משפחה לדוגמה'),rows:Array.from({length:100},(_,i)=>({...short.rows[0],name:'חייל בדיקה '+i+' בעל שם משפחה ארוך במיוחד כדי לוודא שבירת שורות'}))};const long=await renderLeaveReport(many);doc=await PDFDocument.load(long);assert.ok(doc.getPageCount()>=3);assert.ok(doc.getPageCount()<15);
- const empty={...short,rows:[],attendees:[]};assert.match(await leaveReportHtml(empty),/אין יציאות וחזרות רשומות/);assert.match(await leaveReportHtml(empty),/אין משתתפים רשומים לאירוע/);assert.equal((await PDFDocument.load(await renderLeaveReport(empty))).getPageCount(),2);
+ const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const [pdf,parallel]=await Promise.all([renderLeaveReport(short),renderLeaveReport(short)]);assert.equal((await PDFDocument.load(parallel)).getPageCount(),3);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),3);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
+ const many={...short,attendees:Array.from({length:100},(_,i)=>'משתתף בדיקה '+i+' שם משפחה לדוגמה'),rows:Array.from({length:100},(_,i)=>({...short.rows[0],name:'חייל בדיקה '+i+' בעל שם משפחה ארוך במיוחד כדי לוודא שבירת שורות'}))};const long=await renderLeaveReport(many);doc=await PDFDocument.load(long);assert.ok(doc.getPageCount()>=3);assert.ok(doc.getPageCount()<20);
+ const empty={...short,rows:[],attendees:[],nonAttendees:[]};assert.match(await leaveReportHtml(empty),/אין יציאות וחזרות רשומות/);assert.match(await leaveReportHtml(empty),/אין משתתפים רשומים לאירוע/);assert.equal((await PDFDocument.load(await renderLeaveReport(empty))).getPageCount(),3);
 });
 test('event PDF button downloads a binary response with its Hebrew filename and restores its state on failed/repeated attempts',async()=>{
  const a=await app(),{w,db}=a;try{
@@ -57,7 +59,27 @@ test('attendee appendix starts on its own page, lists all registered soldiers on
  const extra={id:'arrival',name:'אביב מגיע',lifeStatus:'גר בחו"ל',phone:'0501234567',identity:'123456789'};
  const model=leaveReportModel({...event,people:['one','arrival','one']},[people[0],extra,people[1]],'מחלקה',now);
  assert.deepEqual(model.attendees,['אביב מגיע','חייל ראשון']);assert.equal(model.rows.length,2);
- const html=await leaveReportHtml(model),appendix=html.slice(html.indexOf('<section class="attendee-report">'));
- assert.match(html,/break-before:page/);assert.match(appendix,/משתתפי האירוע/);assert.match(appendix,/אימון בדיקה/);assert.match(appendix,/תאריך הפקת הדוח/);assert.match(appendix,/אביב מגיע/);assert.match(appendix,/סך הכול 2 משתתפים/);assert.ok(!appendix.includes(extra.phone));assert.ok(!appendix.includes(extra.identity));assert.ok(!appendix.includes(people[1].name));
+ const html=await leaveReportHtml(model),appendix=html.slice(html.indexOf('<section class="attendee-report"'));
+ assert.match(html,/break-before:page/);assert.match(appendix,/מגיעים לאירוע/);assert.match(appendix,/אימון בדיקה/);assert.match(appendix,/תאריך הפקת הדוח/);assert.match(appendix,/אביב מגיע/);assert.match(appendix,/סך הכול 2 משתתפים/);assert.ok(!appendix.includes(extra.phone));assert.ok(!appendix.includes(extra.identity));assert.ok(!appendix.includes(people[1].name));
  const hostile=await leaveReportHtml({...model,attendees:['<img src=x onerror="bad()">']});assert.ok(!hostile.includes('<img'));assert.match(hostile,/&lt;img/);
+});
+
+
+test('non-attendees are the deduplicated complementary event-unit roster, including inactive people but excluding unrelated units',async()=>{
+ const units=[{id:'c'},{id:'a',parent:'c'},{id:'b',parent:'c'},{id:'other'},{id:'loop',parent:'loop'}];
+ const roster=[{id:'one',name:'זאב מגיע',unit:'a'},{id:'two',name:'ברק לא מגיע',unit:'a',lifeStatus:'פעיל'},{id:'inactive',name:'אדם לא מגיע',unit:'a',lifeStatus:'גר בחו"ל'},{id:'b',name:'מישהו במחלקה אחרת',unit:'b'},{id:'foreign',name:'מסגרת אחרת',unit:'other'}];
+ const e={...event,unit:'a',people:['one'],leaves:[]};const m=leaveReportModel(e,[...roster,roster[1]],'מחלקה',now,units);
+ assert.deepEqual(m.attendees,['זאב מגיע']);assert.deepEqual(m.nonAttendees,['אדם לא מגיע','ברק לא מגיע']);assert.equal(m.rows.length,0);
+ const dom=new JSDOM(await leaveReportHtml(m));try{const arriving=dom.window.document.querySelector('[data-group="attending"]'),absent=dom.window.document.querySelector('[data-group="not-attending"]');assert.equal(arriving.querySelector('.subtitle').textContent,'מגיעים לאירוע');assert.equal(absent.querySelector('.subtitle').textContent,'לא מגיעים לאירוע');assert.ok(!arriving.textContent.includes('ברק לא מגיע'));assert.ok(!absent.textContent.includes('זאב מגיע'));assert.ok(!absent.textContent.includes('מסגרת אחרת'));assert.equal(absent.querySelectorAll('tbody tr').length,2);}finally{dom.window.close();}
+ const company=leaveReportModel({...e,unit:'c'},roster,'פלוגה',now,units);assert.ok(company.nonAttendees.includes('מישהו במחלקה אחרת'));assert.ok(!company.nonAttendees.includes('מסגרת אחרת'));
+ assert.equal(unitContains('c','a',units),true);assert.equal(unitContains('a','b',units),false);assert.equal(unitContains('missing','loop',units),false);
+});
+test('API absent list and report frame intersect event hierarchy with viewer scope, including admin/parent/child/logistics views',async()=>{
+ const a=await app(),{db}=a;try{
+  await mutate(db,admin,[{kind:'people',data:{id:'unrelated',name:'חייל ביחידה נפרדת',unit:'givati-niud',lifeStatus:'פעיל'}},{kind:'events',data:{...event,id:'unit-a',unit:'a',people:['one'],leaves:[]}},{kind:'events',data:{...event,id:'company-c',people:['one','outside'],leaves:[]}}]);
+  const units=(await readData(db,admin)).units,company={...command,unit:'c'},other={...command,unit:'b'};
+  for(const [id,actor,attending,notAttending,frame] of [['unit-a',admin,1,2,'a'],['unit-a',company,1,2,'a'],['unit-a',command,1,2,'a'],['company-c',admin,2,2,'c'],['company-c',company,2,2,'c'],['company-c',command,1,2,'a'],['company-c',{...command,role:'logistics'},1,2,'a'],['company-c',other,1,0,'b']]){
+   let m;const res=response();await handler(request(id),res,{db,session:async()=>({user:actor}),now:()=>now,renderPdf:async model=>{m=model;return Buffer.from('%PDF-');}});assert.equal(res.statusCode,200);assert.equal(m.attendees.length,attending);assert.equal(m.nonAttendees.length,notAttending);assert.ok(!m.nonAttendees.includes('חייל ביחידה נפרדת'));assert.equal(m.unit,units.find(u=>u.id===frame).name);assert.ok(m.nonAttendees.every(name=>!m.attendees.includes(name)));
+  }
+ }finally{await a.close();}
 });
