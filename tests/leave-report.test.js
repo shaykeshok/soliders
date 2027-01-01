@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PDFDocument} from 'pdf-lib';
+import {leaveReportModel,leaveReportHtml,renderLeaveReport} from '../lib/leave-report.js';
+import handler from '../api/event-leaves-pdf.js';
+import {app,admin,command,mutate,response,click,wait} from './helpers/browser.js';
+const people=[{id:'one',name:'חייל ראשון',identity:'987654321',phone:'0549999999'},{id:'outside',name:'חייל במסגרת אחרת'}];
+const event={id:'report-event',name:'אימון בדיקה',unit:'c',start:'2027-02-21',end:'2027-02-25',people:['one','outside'],leaves:[{id:'l2',person:'one',out:'2027-02-24',back:'2027-02-25'},{id:'foreign',person:'outside',out:'2027-02-22',outTime:'12:00',back:'2027-02-23',backTime:'08:00'},{id:'l1',person:'one',out:'2027-02-21',outTime:'16:30',back:'2027-02-22',backTime:'09:00'}]};
+const now=new Date('2026-12-31T22:30:00Z');
+function request(id=event.id,method='GET'){return {method,headers:{},query:{event:id}};}
+test('report model uses Israel issue date, preserves multiple departures, sorts chronologically and excludes unauthorized and unrelated personal fields',async()=>{
+ const m=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);assert.equal(m.title,'אימון בדיקה');assert.equal(m.issuedDate,'01.01.2027');assert.equal(m.issuedTime,'00:30');assert.equal(m.rows.length,2);assert.equal(m.rows[0].out.time,'16:30');assert.equal(m.rows[0].back.date,'22/02/2027');assert.equal(m.rows[1].out.time,'לא צוינה שעה');assert.ok(m.filename.endsWith('2027-01-01.pdf'));
+ const html=await leaveReportHtml(m);assert.match(html,/dir="rtl"/);assert.ok(!html.includes(people[1].name));assert.ok(!html.includes(people[0].identity));assert.ok(!html.includes(people[0].phone));assert.match(html,/תאריך הפקת הדוח/);assert.match(html,/מתי יוצא/);assert.match(html,/מתי חוזר/);
+ const hostile=leaveReportModel({...event,name:'<script>bad()</script>',leaves:[event.leaves[2]]},[{...people[0],name:'<img onerror="bad()">'}],'מסגרת',now);const safe=await leaveReportHtml(hostile);assert.ok(!safe.includes('<script>'));assert.ok(!safe.includes('<img'));assert.match(safe,/&lt;script&gt;/);
+ assert.throws(()=>leaveReportModel({...event,start:'2027-02-30'},people,'מסגרת',now),/INVALID_REPORT_DATE/);
+});
+test('PDF endpoint applies real DB scope for commanders/logistics/admins, uses a downloadable filename and never mutates events',async()=>{
+ const a=await app(),{db}=a;try{
+  await mutate(db,admin,[{kind:'events',data:event}]);let before=(await db.query("SELECT version FROM app_records WHERE kind='events' AND id=$1",[event.id])).rows[0].version;
+  for(const actor of [command,{...command,role:'logistics'},admin]){
+   let captured;const res=response();await handler(request(),res,{db,session:async()=>({user:actor}),now:()=>now,renderPdf:async model=>{captured=model;return Buffer.from('%PDF-1.7\nsynthetic');}});
+   assert.equal(res.statusCode,200);assert.equal(res.headers['Content-Type'],'application/pdf');assert.match(res.headers['Cache-Control'],/no-store/);assert.match(res.headers['Content-Disposition'],/attachment; filename=/);assert.match(res.headers['Content-Disposition'],/filename\*=UTF-8''/);assert.equal(captured.rows.length,actor.role==='admin'?3:2);assert.equal(res.body.subarray(0,5).toString(),'%PDF-');
+  }
+  assert.equal((await db.query("SELECT version FROM app_records WHERE kind='events' AND id=$1",[event.id])).rows[0].version,before);
+ }finally{await a.close();}
+});
+test('PDF endpoint rejects unauthenticated/member/out-of-scope/invalid requests before rendering and reports rendering outages safely',async()=>{
+ const a=await app(),{db}=a;let rendered=0;const renderPdf=async()=>{rendered++;return Buffer.from('%PDF-');};try{
+  await mutate(db,admin,[{kind:'events',data:{...event,id:'private',unit:'b',people:['outside'],leaves:[event.leaves[1]]}}]);
+  for(const [req,user,status] of [[request(),null,401],[request(),{...command,role:'member',person:'one'},403],[request('private'),command,404],[request('missing'),command,404],[request(['bad']),command,400],[request(''),command,400],[request(event.id,'POST'),command,405]]){
+   const res=response();await handler(req,res,{db,session:async()=>user?{user}:null,renderPdf});assert.equal(res.statusCode,status);
+  }assert.equal(rendered,0);
+  await mutate(db,admin,[{kind:'events',data:event}]);const res=response();await handler(request(),res,{db,session:async()=>({user:command}),renderPdf:async()=>{throw new Error('private browser launch details');}});assert.equal(res.statusCode,503);assert.ok(!res.body.error.includes('private'));
+ }finally{await a.close();}
+});
+test('real packaged Chromium renders valid Hebrew PDFs for short, empty and multipage reports',async()=>{
+ const short=leaveReportModel(event,[people[0]],'מחלקה לדוגמה',now);const pdf=await renderLeaveReport(short);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');let doc=await PDFDocument.load(pdf);assert.equal(doc.getPageCount(),1);assert.ok(Math.abs(doc.getPage(0).getWidth()-595)<2);assert.ok(Math.abs(doc.getPage(0).getHeight()-842)<2);
+ const many={...short,rows:Array.from({length:100},(_,i)=>({...short.rows[0],name:'חייל בדיקה '+i+' בעל שם משפחה ארוך במיוחד כדי לוודא שבירת שורות'}))};const long=await renderLeaveReport(many);doc=await PDFDocument.load(long);assert.ok(doc.getPageCount()>=3);assert.ok(doc.getPageCount()<15);
+ const empty={...short,rows:[]};assert.match(await leaveReportHtml(empty),/אין יציאות וחזרות רשומות/);assert.equal((await PDFDocument.load(await renderLeaveReport(empty))).getPageCount(),1);
+});
+test('event PDF button downloads a binary response with its Hebrew filename and restores its state on failed/repeated attempts',async()=>{
+ const a=await app(),{w,db}=a;try{
+  await mutate(db,admin,[{kind:'events',data:event}]);await a.refresh();w.eval('showEvent(state.events[0])');const button=w.document.querySelector('[data-action="eventLeavesPdf"]');assert.ok(button);let download='',blob,requests=0;
+  w.URL.createObjectURL=value=>{blob=value;return 'blob:https://soliders.vercel.app/test';};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){download=this.download;};
+  const filename='דוח יציאות וחזרות - אימון.pdf';w.fetch=async url=>{requests++;assert.equal(url,'/api/event-leaves-pdf?event='+event.id);return {ok:true,headers:{get:name=>name==='content-type'?'application/pdf':"attachment; filename*=UTF-8''"+encodeURIComponent(filename)},blob:async()=>new w.Blob(['%PDF-1.7\nsynthetic'],{type:'application/pdf'})};};
+  click(w,'eventLeavesPdf');click(w,'eventLeavesPdf');await wait(()=>!button.disabled);assert.equal(requests,1);assert.equal(download,filename);assert.equal(blob.type,'application/pdf');assert.match(w.document.getElementById('toast').textContent,/מוכן להורדה/);
+  w.fetch=async()=>({ok:false,json:async()=>({error:'לא ניתן להפיק כרגע'})});click(w,'eventLeavesPdf');await wait(()=>!button.disabled);assert.match(w.document.getElementById('toast').textContent,/לא ניתן להפיק כרגע/);
+  download='';w.fetch=async()=>({ok:true,headers:{get:()=> 'text/html'}});click(w,'eventLeavesPdf');await wait(()=>!button.disabled);assert.equal(download,'');assert.match(w.document.getElementById('toast').textContent,/לא התקבל כקובץ PDF/);
+ }finally{await a.close();}
+});
+test('members do not receive the export button even when they can view their own event',async()=>{
+ const a=await app({role:'member',unit:'a',person:'one',email:'member@example.com',name:'חייל בדיקה'}),{w,db}=a;try{await mutate(db,admin,[{kind:'events',data:event}]);await a.refresh();w.eval('showEvent(state.events[0])');assert.equal(w.document.querySelector('[data-action="eventLeavesPdf"]'),null);}finally{await a.close();}
+});

@@ -9,5 +9,11 @@
       "source": "/api/auth/:authAction/:authProvider?",
       "destination": "/api/auth-handler?authAction=:authAction&authProvider=:authProvider"
     }
-  ]
+  ],
+  "functions": {
+    "api/event-leaves-pdf.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/{@sparticuz/chromium/bin/**,@fontsource/noto-sans-hebrew/files/noto-sans-hebrew-{hebrew,latin}-400-normal.woff2}"
+    }
+  }
 }

@@ -5,8 +5,8 @@ import vm from 'node:vm';
 import {testEnvironment} from '../scripts/ci/test-environment.mjs';
 const sha='1'.repeat(40);
 test('CI test environment strips live credentials, import data and preload flags while keeping required OS settings',()=>{
- const source={PATH:'/bin',HOME:'/home/test',TZ:'UTC',DATABASE_URL:'private',POSTGRES_URL:'private',AUTH_SECRET:'private',AUTH_USERS_JSON:'private',SOLDIER_IMPORT_JSON:'private',SOLDIER_CONTACT_UPDATE_JSON:'private',AUTH_GOOGLE_SECRET:'private',GITHUB_TOKEN:'private',NODE_OPTIONS:'--import=unsafe'};
- assert.deepEqual(testEnvironment(source),{PATH:'/bin',HOME:'/home/test',TZ:'UTC'});assert.equal(source.DATABASE_URL,'private');
+ const source={PATH:'/bin',HOME:'/home/test',TZ:'UTC',DATABASE_URL:'private',POSTGRES_URL:'private',AUTH_SECRET:'private',AUTH_USERS_JSON:'private',SOLDIER_IMPORT_JSON:'private',SOLDIER_CONTACT_UPDATE_JSON:'private',AUTH_GOOGLE_SECRET:'private',GITHUB_TOKEN:'private',NODE_OPTIONS:'--import=unsafe',VERCEL:'1',VERCEL_OIDC_TOKEN:'private'};
+ assert.deepEqual(testEnvironment(source),{PATH:'/bin',HOME:'/home/test',TZ:'UTC',VERCEL:'1'});assert.equal(source.DATABASE_URL,'private');
 });
 async function report(existing=false,status=200){
  const calls=[],log=[];const context={process:{env:{GITHUB_TOKEN:'synthetic-ci-token',GITHUB_REPOSITORY:'owner/soliders',GITHUB_RUN_ID:'123',GITHUB_SHA:sha}},console:{log:value=>log.push(value)},fetch:async(url,options)=>{
@@ -19,3 +19,4 @@ test('CI failure notification assigns/mentions the owner with failed job links a
  r=await report(true);assert.equal(r.calls.filter(c=>c.options.method==='POST').length,0);assert.equal(r.calls.filter(c=>c.options.method==='PATCH').length,1);
  await assert.rejects(report(false,403),/GitHub reporting failed: 403/);
 });
+

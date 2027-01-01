@@ -1,6 +1,6 @@
 # Tests and release gate
 
-Run `npm ci` and `npm run verify`. `npm test` runs just the test cases; `verify` is the release check and also validates JavaScript syntax and coverage. The suite uses synthetic data with PGlite (a PostgreSQL engine) and DOM integration tests wired to the actual API handlers. No production database or Google credentials are needed. Test workers receive an explicit OS environment allowlist so Vercel secrets and one-time imports never reach them.
+Run `npm ci` and `npm run verify`. `npm test` runs just the test cases; `verify` is the release check and also validates JavaScript syntax and coverage. The suite uses synthetic data with PGlite (a PostgreSQL engine) and DOM integration tests wired to the actual API handlers. No production database or Google credentials are needed. Test workers receive an explicit OS/platform environment allowlist so Vercel secrets and one-time imports never reach them.
 
 ## Coverage
 
@@ -30,3 +30,8 @@ Thresholds for server (`api`, `lib`) and shared domain modules (`dist/*-*.js`): 
 A failed GitHub CI run opens an issue assigned to and mentioning the repository owner, with the commit and failed-job links. Re-running the same commit updates that report. Delivery uses the owner's GitHub notification settings (web/mobile/email). The workflow needs only `contents: read`, `actions: read` and `issues: write` for its separate reporting job; test jobs are read-only and receive no production credentials. Fork PRs have read-only checks and standard failed-check reports, while automatic issue reporting runs for trusted repository branches.
 
 The gate is tested with an intentionally failing test on a separate verification branch, which must fail both GitHub CI and the Vercel preview while the current production alias stays unchanged. Never merge that test into `main`.
+
+
+## Event movement PDF
+
+Event details include a direct PDF download for commanders, logistics and admins, scoped through the existing authenticated data projection. The report uses bundled Chromium and embedded Hebrew/Latin fonts; HTML is escaped and external browser requests are blocked. Tests render real short, empty and multipage PDFs and exercise API authorization, binary downloads and retry behavior. The public Vercel platform flag is preserved in test workers so the bundled browser extracts its AL2023 libraries on Vercel; credential and import variables remain excluded.
