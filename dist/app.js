@@ -272,7 +272,7 @@ function showEvent(e){
  const personName=pid=>participants.find(p=>p.id===pid)?.name??'';
  dialog(e.name,'<p>'+range(e.start,e.end)+' · '+esc(unitName(e.unit))+' · '+esc(e.type)+'</p>'+
  '<div class="spaced"><div class="sectionhead"><h2>משתתפים</h2>'+(['admin','command','logistics'].includes(user().role)&&participants.length?btn('העתקת אישורי כניסה','copyEntryApprovals',e.id):'')+'</div>'+(participants.length?participants.map(p=>pill(p.name)).join(' '):empty('אין משתתפים בתצוגה זו'))+'</div>'+
- '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div>'+
+ '<div class="spaced"><div class="sectionhead"><h2>יציאות וחזרות</h2>'+'<div class="actions">'+(['admin','command','logistics'].includes(user().role)?btn('ייצוא דוח PDF','eventLeavesPdf',e.id):'')+(editable&&participants.length?btn('+ רישום יציאה','leaveNew',e.id):'')+'</div></div>'+
  (leaves.length?table(['חייל','יציאה','חזרה','סיבת יציאה / לאן יוצא',...(editable?['פעולות']:[])],leaves.map(l=>[esc(personName(l.person)),format(l.out)+' '+esc(l.outTime),format(l.back)+' '+esc(l.backTime),'<span class="leave-reason">'+esc(l.reason||'—')+'</span>',...(editable?['<div class="actions">'+btn('עריכה','leaveEdit',e.id+'|'+l.id)+btn('מחיקה','leaveDelete',e.id+'|'+l.id,'danger')+'</div>']:[])])):empty('אין יציאות רשומות'))+'</div>'+
  taskSection(e)+(editable?'<div class="formfoot">'+btn('עריכת אירוע','eventEdit',e.id,'primary')+btn('מחיקת אירוע','eventDelete',e.id,'danger')+'</div>':''));
 }
@@ -314,6 +314,20 @@ async function copyEntryApprovals(event,button) {
  } catch(error) {
   $('toast').textContent=error.message;
  } finally { button.disabled=false; }
+}
+
+async function exportEventLeavesPdf(e,button){
+ const label=button.textContent;button.disabled=true;button.textContent='מכינים PDF…';
+ try{
+  const response=await fetch('/api/event-leaves-pdf?event='+encodeURIComponent(e.id),{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok){let data;try{data=await response.json();}catch{}throw new Error(data?.error||'לא ניתן להפיק את הדוח כרגע');}
+  if(!response.headers.get('content-type')?.includes('application/pdf'))throw new Error('הדוח לא התקבל כקובץ PDF. נסו שוב.');
+  const blob=await response.blob();let filename='דוח יציאות וחזרות.pdf';
+  const header=response.headers.get('content-disposition')||'',match=header.match(/filename\*=UTF-8''([^;]+)/i);if(match)try{filename=decodeURIComponent(match[1]);}catch{}
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+  $('toast').textContent='דוח ה־PDF מוכן להורדה';
+ }catch(error){$('toast').textContent=error.message||'לא ניתן להפיק את הדוח כרגע';}
+ finally{button.disabled=false;button.textContent=label;}
 }
 
 function leaveForm(e,l={out:e.start,back:e.end}){
@@ -369,6 +383,7 @@ document.addEventListener('click',ev=>{
   case 'userDelete': if(user().role==='admin')confirmDelete('להסיר הרשאת גישה?',()=>{state.users=state.users.filter(x=>x.id!==ident);});break;
   case 'catalogNew': {const catalogId=id();if(user().role==='admin'&&catalogLabels[ident])dialog('הוספת סוג','<form>'+field('שם','name','','text','required')+'</form>',fd=>{state.catalogs.push({id:catalogId,name:fd.get('name'),category:ident});return finish();});break;}
   case 'catalogDelete': if(user().role==='admin')confirmDelete('למחוק את הסוג מהרשימה? הפרטים השמורים בחיילים יישמרו.',()=>{state.catalogs=state.catalogs.filter(x=>x.id!==ident);});break;
+  case 'eventLeavesPdf': if(e&&['admin','command','logistics'].includes(user().role))exportEventLeavesPdf(e,control);break;
   case 'copyEntryApprovals': if(e&&['admin','command','logistics'].includes(user().role))copyEntryApprovals(e,control);break;
   case 'selectEntryText': {const text=$('entryApprovalText');if(text){text.focus();text.select();}break;}
   case 'loanNew': if(['admin','command','logistics'].includes(user().role))newEquipmentLoan();break;
@@ -878,5 +893,6 @@ document.addEventListener('change',ev=>{
 document.addEventListener('input',ev=>{if(ev.target.id==='completionSearch'){completionSearch=ev.target.value.trim();const list=completionPeople().filter(p=>ProfileCompletion.missing(p).length&&[p.name,p.number].join(' ').includes(completionSearch)).sort((a,b)=>a.name.localeCompare(b.name,'he'));$('completionRows').innerHTML=completionRows(list);}});
 
 loadSession();
+
 
 
