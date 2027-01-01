@@ -65,12 +65,12 @@ test('attendee appendix starts on its own page, lists all registered soldiers on
 });
 
 
-test('non-attendees are the deduplicated complementary event-unit roster, including inactive people but excluding unrelated units',async()=>{
+test('non-attendees are the deduplicated complementary event-unit roster, with active status only and no unrelated units',async()=>{
  const units=[{id:'c'},{id:'a',parent:'c'},{id:'b',parent:'c'},{id:'other'},{id:'loop',parent:'loop'}];
- const roster=[{id:'one',name:'זאב מגיע',unit:'a'},{id:'two',name:'ברק לא מגיע',unit:'a',lifeStatus:'פעיל'},{id:'inactive',name:'אדם לא מגיע',unit:'a',lifeStatus:'גר בחו"ל'},{id:'b',name:'מישהו במחלקה אחרת',unit:'b'},{id:'foreign',name:'מסגרת אחרת',unit:'other'}];
+ const roster=[{id:'one',name:'זאב מגיע',unit:'a',lifeStatus:'גר בחו"ל'},{id:'two',name:'ברק לא מגיע',unit:'a',lifeStatus:' פעיל '},{id:'inactive',name:'אדם לא מגיע',unit:'a',lifeStatus:'גר בחו"ל'},{id:'unset',name:'ללא סטטוס',unit:'a'},{id:'defense',name:'במשרד הביטחון',unit:'a',lifeStatus:'במשרד הביטחון'},{id:'b',name:'מישהו במחלקה אחרת',unit:'b',lifeStatus:'פעיל'},{id:'foreign',name:'מסגרת אחרת',unit:'other'}];
  const e={...event,unit:'a',people:['one'],leaves:[]};const m=leaveReportModel(e,[...roster,roster[1]],'מחלקה',now,units);
- assert.deepEqual(m.attendees,['זאב מגיע']);assert.deepEqual(m.nonAttendees,['אדם לא מגיע','ברק לא מגיע']);assert.equal(m.rows.length,0);
- const dom=new JSDOM(await leaveReportHtml(m));try{const arriving=dom.window.document.querySelector('[data-group="attending"]'),absent=dom.window.document.querySelector('[data-group="not-attending"]');assert.equal(arriving.querySelector('.subtitle').textContent,'מגיעים לאירוע');assert.equal(absent.querySelector('.subtitle').textContent,'לא מגיעים לאירוע');assert.ok(!arriving.textContent.includes('ברק לא מגיע'));assert.ok(!absent.textContent.includes('זאב מגיע'));assert.ok(!absent.textContent.includes('מסגרת אחרת'));assert.equal(absent.querySelectorAll('tbody tr').length,2);}finally{dom.window.close();}
+ assert.deepEqual(m.attendees,['זאב מגיע']);assert.deepEqual(m.nonAttendees,['ברק לא מגיע']);assert.equal(m.rows.length,0);
+ const dom=new JSDOM(await leaveReportHtml(m));try{const arriving=dom.window.document.querySelector('[data-group="attending"]'),absent=dom.window.document.querySelector('[data-group="not-attending"]');assert.equal(arriving.querySelector('.subtitle').textContent,'מגיעים לאירוע');assert.equal(absent.querySelector('.subtitle').textContent,'לא מגיעים לאירוע');assert.ok(!arriving.textContent.includes('ברק לא מגיע'));assert.ok(!absent.textContent.includes('זאב מגיע'));assert.ok(!absent.textContent.includes('מסגרת אחרת'));assert.ok(!absent.textContent.includes('אדם לא מגיע'));assert.match(absent.textContent,/בסטטוס פעיל/);assert.equal(absent.querySelectorAll('tbody tr').length,1);}finally{dom.window.close();}
  const company=leaveReportModel({...e,unit:'c'},roster,'פלוגה',now,units);assert.ok(company.nonAttendees.includes('מישהו במחלקה אחרת'));assert.ok(!company.nonAttendees.includes('מסגרת אחרת'));
  assert.equal(unitContains('c','a',units),true);assert.equal(unitContains('a','b',units),false);assert.equal(unitContains('missing','loop',units),false);
 });
@@ -78,7 +78,7 @@ test('API absent list and report frame intersect event hierarchy with viewer sco
  const a=await app(),{db}=a;try{
   await mutate(db,admin,[{kind:'people',data:{id:'unrelated',name:'חייל ביחידה נפרדת',unit:'givati-niud',lifeStatus:'פעיל'}},{kind:'events',data:{...event,id:'unit-a',unit:'a',people:['one'],leaves:[]}},{kind:'events',data:{...event,id:'company-c',people:['one','outside'],leaves:[]}}]);
   const units=(await readData(db,admin)).units,company={...command,unit:'c'},other={...command,unit:'b'};
-  for(const [id,actor,attending,notAttending,frame] of [['unit-a',admin,1,2,'a'],['unit-a',company,1,2,'a'],['unit-a',command,1,2,'a'],['company-c',admin,2,2,'c'],['company-c',company,2,2,'c'],['company-c',command,1,2,'a'],['company-c',{...command,role:'logistics'},1,2,'a'],['company-c',other,1,0,'b']]){
+  for(const [id,actor,attending,notAttending,frame] of [['unit-a',admin,1,1,'a'],['unit-a',company,1,1,'a'],['unit-a',command,1,1,'a'],['company-c',admin,2,1,'c'],['company-c',company,2,1,'c'],['company-c',command,1,1,'a'],['company-c',{...command,role:'logistics'},1,1,'a'],['company-c',other,1,0,'b']]){
    let m;const res=response();await handler(request(id),res,{db,session:async()=>({user:actor}),now:()=>now,renderPdf:async model=>{m=model;return Buffer.from('%PDF-');}});assert.equal(res.statusCode,200);assert.equal(m.attendees.length,attending);assert.equal(m.nonAttendees.length,notAttending);assert.ok(!m.nonAttendees.includes('חייל ביחידה נפרדת'));assert.equal(m.unit,units.find(u=>u.id===frame).name);assert.ok(m.nonAttendees.every(name=>!m.attendees.includes(name)));
   }
  }finally{await a.close();}
